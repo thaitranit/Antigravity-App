@@ -330,3 +330,30 @@ test('static assets serve cleanly and app.js remains iOS 12 ES5-compatible', asy
     assert.equal(forbidden[j].test(appJs), false, 'Found non-ES5 pattern in public/app.js: ' + forbidden[j]);
   }
 });
+
+test('runner formats agy stream-json step updates cleanly and maps auto mode to skip-permissions', function () {
+  var runner = require('../lib/runner');
+  assert.deepEqual(
+    runner.buildAgyArgs({ promptText: 'hi', agyMode: 'auto' }),
+    ['-p', 'hi', '--output-format', 'stream-json', '--dangerously-skip-permissions']
+  );
+  assert.deepEqual(
+    runner.buildAgyArgs({ promptText: 'hi', agyMode: 'plan' }),
+    ['-p', 'hi', '--output-format', 'stream-json', '--mode', 'plan']
+  );
+
+  var out = [];
+  var fmt = runner.createAgyStreamFormatter(function (line) { out.push(line); });
+  fmt.pushLine(JSON.stringify({ event: 'init', init: { cwd: 'C:\\repo' } }));
+  fmt.pushLine(JSON.stringify({ event: 'step_update', step_update: { step_index: 0, state: 'DONE', step_type: 'user_input' } }));
+  fmt.pushLine(JSON.stringify({ event: 'step_update', step_update: { step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Hello ' } }));
+  fmt.pushLine(JSON.stringify({ event: 'step_update', step_update: { step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: 'world!\n' } }));
+  fmt.pushLine(JSON.stringify({ event: 'step_update', step_update: { step_index: 2, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', tool_info: { parameters: { CommandLine: 'git status' } } } }));
+  fmt.pushLine(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'Hello world!\n', duration_seconds: 1.5, denied_actions: [] } }));
+  fmt.flush();
+
+  assert.equal(out[0], '[ready] C:\\repo');
+  assert.equal(out[1], 'Hello world!');
+  assert.equal(out[2], '[tool: run_command] git status');
+  assert.equal(out[3], '[done] SUCCESS (1.5s)');
+});

@@ -202,7 +202,7 @@ function createRelayServer(options) {
         startedAt: run.startedAt,
         endedAt: run.endedAt,
         exitCode: run.exitCode,
-        lines: (run.lines || []).slice(-40)
+        lines: (run.lines || []).slice(-80)
       });
     });
     list.sort(function (a, b) { return b.startedAt - a.startedAt; });
@@ -580,7 +580,7 @@ function createRelayServer(options) {
           var run = Object.assign({ machineId: machine.id }, body.run);
           var existing = machine.runs.get(run.id);
           if (existing && Array.isArray(existing.lines) && (!run.lines || run.lines.length < existing.lines.length)) {
-            run.lines = existing.lines.slice(-40);
+            run.lines = existing.lines.slice(-80);
           }
           machine.runs.set(run.id, run);
           if (machine.runs.size > 20) {

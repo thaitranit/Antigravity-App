@@ -25,7 +25,7 @@
       "sub": "Kiểm tra diff & trạng thái",
       "color": "blue",
       "type": "agy",
-      "mode": "plan",
+      "mode": "auto",
       "prompt": "Check git status and summarize recent uncommitted changes or directory status concisely."
     },
     {
@@ -34,7 +34,7 @@
       "sub": "Chạy test và chẩn đoán lỗi",
       "color": "green",
       "type": "agy",
-      "mode": "accept-edits",
+      "mode": "auto",
       "prompt": "Find and run the project tests. If anything fails, explain the root cause clearly."
     },
     {
@@ -61,7 +61,7 @@
       "sub": "Kiểm tra tiến trình & port",
       "color": "cyan",
       "type": "agy",
-      "mode": "plan",
+      "mode": "auto",
       "prompt": "Check listening ports, node/git status, and disk free space briefly using read-only commands."
     },
     {

@@ -220,7 +220,7 @@ function createLocalAgent(options) {
           startedAt: runRecord.startedAt,
           endedAt: runRecord.endedAt,
           exitCode: runRecord.exitCode,
-          lines: runRecord.lines.slice(-40)
+          lines: runRecord.lines.slice(-80)
         },
         activity: activity || null
       }, 4000).catch(function () {});

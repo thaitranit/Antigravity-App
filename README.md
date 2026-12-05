@@ -1,17 +1,17 @@
 # Antigravity Command & Approval Deck (iPhone 6 + Fly.io 24/7 + Multi-PC)
 
-Biến chiếc **iPhone 6 (iOS 12 Safari PWA)** thành **Stream Deck điều khiển từ xa & phê duyệt AI theo thời gian thực** cho **Antigravity** — chạy **24/7 trên Fly.io** và hỗ trợ quản lý nhiều máy tính cùng lúc (**PC Nhà** + **PC Công Ty**).
+Biến chiếc **iPhone 6 (iOS 12 Safari PWA)** thành **Stream Deck điều khiển từ xa & phê duyệt AI theo thời gian thực** cho **Antigravity** — chạy **24/7 trên Fly.io** và hỗ trợ quản lý nhiều máy tính cùng lúc (**PC Nhà trên Windows** + **PC Công Ty trên Ubuntu**).
 
 ---
 
 ## Mục lục
 1. [Kiến trúc hệ thống](#1-kiến-trúc-hệ-thống)
-2. [Hướng dẫn cài đặt trên PC Công Ty (từ A–Z)](#2-hướng-dẫn-cài-đặt-trên-pc-công-ty-từ-a-z)
-3. [Cho PC Công Ty tự chạy ngầm khi mở máy (Windows)](#3-cho-pc-công-ty-tự-chạy-ngầm-khi-mở-máy-windows)
-4. [Sử dụng trên iPhone 6 (iOS 12 Safari)](#4-sử-dụng-trên-iphone-6-ios-12-safari)
-5. [Cập nhật code khi có bản mới](#5-cập-nhật-code-khi-có-bản-mới)
-6. [Deploy Cloud Relay 24/7 lên Fly.io / Docker (tham khảo)](#6-deploy-cloud-relay-247-lên-flyio--docker-tham-khảo)
-7. [Chạy chế độ Local LAN không cần Cloud](#7-chạy-chế-độ-local-lan-không-cần-cloud)
+2. [Cài đặt trên PC Công Ty (Ubuntu) — từ A–Z](#2-cài-đặt-trên-pc-công-ty-ubuntu--từ-az)
+3. [Cho PC Công Ty (Ubuntu) tự chạy ngầm bằng systemd](#3-cho-pc-công-ty-ubuntu-tự-chạy-ngầm-bằng-systemd)
+4. [Cài đặt / chạy lại trên PC Nhà (Windows)](#4-cài-đặt--chạy-lại-trên-pc-nhà-windows)
+5. [Sử dụng trên iPhone 6 (iOS 12 Safari)](#5-sử-dụng-trên-iphone-6-ios-12-safari)
+6. [Cập nhật code khi có bản mới](#6-cập-nhật-code-khi-có-bản-mới)
+7. [Deploy Cloud Relay 24/7 lên Fly.io / Docker (tham khảo)](#7-deploy-cloud-relay-247-lên-flyio--docker-tham-khảo)
 8. [Xử lý các lỗi thường gặp (Troubleshooting)](#8-xử-lý-các-lỗi-thường-gặp-troubleshooting)
 
 ---
@@ -23,31 +23,34 @@ Biến chiếc **iPhone 6 (iOS 12 Safari PWA)** thành **Stream Deck điều khi
                                              ^                 ^
                       Outbound HTTPS/SSE     |                 | Outbound HTTPS/SSE
                                              |                 |
-                                   [agent.js: PC Nhà]  [agent.js: PC Công Ty]
-                                     ^           |        ^           |
-                         127.0.0.1   |     spawn |        | 127.0.0.1 | spawn
-                               [agy hook]    [agy -p] [agy hook]  [agy -p]
+                           [agent.js: PC Nhà (Win)]   [agent.js: PC Công Ty (Ubuntu)]
+                                     ^           |        ^                 |
+                         127.0.0.1   |     spawn |        | 127.0.0.1       | spawn
+                               [agy hook]    [agy -p] [agy hook]        [agy -p]
 ```
 
 - **Cloud Relay (`relay-server.js`)**: Chạy 24/7 trên Fly.io (`https://antigravity-app.fly.dev`), gom trạng thái & log của tất cả PC về 1 URL duy nhất cho iPhone 6.
-- **Local PC Agent (`agent.js`)**: Chạy trên từng PC (PC Nhà, PC Công Ty), chủ động kết nối ra ngoài qua HTTPS cổng `443` tới Relay (**không cần mở port firewall inbound ở mạng công ty**), lắng nghe hook local tại `http://127.0.0.1:3847/api/hook` và thực thi `agy -p` ngay tại thư mục dự án trên máy đó.
-- **Cơ chế an toàn offline**: Nếu `node agent.js` chưa chạy hoặc mất mạng, hook [deck_hook.js](plugin/antigravity-deck-plugin/hooks/deck_hook.js) tự fallback về `ask` sau ~800ms nên không làm treo phiên Antigravity bình thường.
+- **Local PC Agent (`agent.js`)**: Chạy trên từng PC, chủ động mở kết nối ra ngoài qua HTTPS cổng `443` tới Relay (**không cần mở firewall inbound ở mạng công ty**), lắng nghe hook local tại `http://127.0.0.1:3847/api/hook` và chạy `agy -p` ngay tại thư mục dự án trên máy đó.
+- **An toàn offline**: Nếu `node agent.js` chưa chạy hoặc mất mạng, hook [deck_hook.js](plugin/antigravity-deck-plugin/hooks/deck_hook.js) tự fallback về `ask` sau ~800ms nên không làm treo phiên Antigravity bình thường.
 
 ---
 
-## 2. Hướng dẫn cài đặt trên PC Công Ty (từ A–Z)
+## 2. Cài đặt trên PC Công Ty (Ubuntu) — từ A–Z
 
 ### Yêu cầu trước khi cài
-1. **Node.js `>= 18`** (kiểm tra bằng `node -v`).
-2. **Git** (`git --version`).
-3. **Antigravity CLI (`agy`)** đã cài và đăng nhập tài khoản Antigravity của anh (kiểm tra bằng `agy usage` hoặc chạy `agy` để đăng nhập 1 lần).
+Kiểm tra trên Terminal Ubuntu:
+```bash
+node -v        # Cần Node.js >= 18
+git --version
+which agy      # Đảm bảo đã cài agy CLI và đã đăng nhập (chạy `agy usage` để kiểm tra)
+```
+*(Nếu chưa có Node >= 18 trên Ubuntu, có thể cài qua NodeSource hoặc `nvm`).*
 
 ---
 
-### Bước 1: Clone dự án về máy Công Ty
-Mở PowerShell tại thư mục muốn lưu dự án (ví dụ `D:\Tools` hoặc `C:\Users\<TenUser>\`):
-
-```powershell
+### Bước 1: Clone dự án về máy Ubuntu
+```bash
+mkdir -p ~/tools && cd ~/tools
 git clone https://github.com/thaitranit/Antigravity-App.git
 cd Antigravity-App
 ```
@@ -55,37 +58,30 @@ cd Antigravity-App
 ---
 
 ### Bước 2: Cài Plugin Hook vào Antigravity
-Chạy script cài đặt:
-
-```powershell
-.\install-plugin.ps1
+Chạy trực tiếp 2 lệnh sau trên Terminal Ubuntu (không dùng file `.ps1`):
+```bash
+agy plugin validate plugin/antigravity-deck-plugin --strict
+agy plugin install plugin/antigravity-deck-plugin
 ```
 
-> **Nếu Windows báo lỗi `running scripts is disabled on this system`** (thường gặp trên máy công ty), bỏ qua file `.ps1` và chạy thẳng 2 lệnh sau:
-> ```powershell
-> agy plugin validate plugin\antigravity-deck-plugin --strict
-> agy plugin install plugin\antigravity-deck-plugin
-> ```
-
-Kiểm tra lại plugin đã kích hoạt:
-```powershell
+Kiểm tra lại:
+```bash
 agy plugin list
 ```
-Thấy dòng **`antigravity-deck-plugin (enabled, 1.0.0)`** là đạt.
+Thấy **`antigravity-deck-plugin (enabled, 1.0.0)`** là thành công.
 
 *(Lưu ý: cần **mở mới hoặc khởi động lại** phiên `agy` / Antigravity sau khi cài plugin để hook có hiệu lực).*
 
 ---
 
-### Bước 3: Tạo file cấu hình riêng `agent.config.json`
-Copy từ file mẫu (file `agent.config.json` đã được đưa vào `.gitignore`, không đẩy lên GitHub nên cấu hình máy công ty và máy nhà hoàn toàn tách biệt):
-
-```powershell
-Copy-Item .\agent.config.example.json .\agent.config.json
+### Bước 3: Tạo `agent.config.json` riêng cho PC Công Ty (Ubuntu)
+Copy từ file mẫu (`agent.config.json` đã nằm trong `.gitignore` nên không đụng tới máy Nhà):
+```bash
+cp agent.config.example.json agent.config.json
+nano agent.config.json
 ```
 
-Mở `agent.config.json` và sửa lại theo đúng đường dẫn thư mục dự án trên **PC Công Ty**:
-
+Sửa nội dung theo đúng đường dẫn thư mục dự án trên máy Ubuntu của anh (dùng dấu `/` kiểu Linux):
 ```json
 {
   "machineId": "pc-cong-ty",
@@ -100,34 +96,32 @@ Mở `agent.config.json` và sửa lại theo đúng đường dẫn thư mục 
     {
       "id": "work-main",
       "name": "Dự án Chính",
-      "path": "D:\\Workspace\\ten-du-an-1"
+      "path": "/home/TEN_USER/projects/du-an-1"
     },
     {
       "id": "work-api",
       "name": "Backend API",
-      "path": "D:\\Workspace\\ten-du-an-2"
+      "path": "/home/TEN_USER/projects/du-an-2"
     }
   ]
 }
 ```
+*(Mẹo: nếu lệnh `agy` không nằm trong PATH mặc định, chạy `which agy` rồi điền đường dẫn tuyệt đối vào `"agyExecutable"`, ví dụ `"/home/TEN_USER/.local/bin/agy"`).*
 
-**Lưu ý quan trọng khi sửa `agent.config.json`:**
-- `"machineId"`: **Bắt buộc đặt khác `"pc-nha"`** (dùng chữ thường không dấu, ví dụ `"pc-cong-ty"`).
-- `"machineName"`: Tên hiển thị trên màn hình iPhone (ví dụ `"PC Công Ty"`).
-- `"relayUrl"`: Địa chỉ Fly.io Cloud Relay của anh (`https://antigravity-app.fly.dev`), **không có dấu `/` ở cuối**.
-- `"workspaces"`: Đường dẫn Windows trong JSON phải dùng **2 dấu gạch chéo ngược `\\`** (ví dụ `"D:\\Projects\\web"`).
-- `"macros"` (tùy chọn): Nếu không khai báo `"macros"` trong `agent.config.json`, Agent tự dùng 6 nút macro mặc định từ `config.json`. Anh có thể copy mảng `"macros"` từ `config.json` sang `agent.config.json` nếu muốn tùy chỉnh bộ nút riêng cho công việc ở công ty.
+**Lưu ý khi điền `agent.config.json`:**
+- `"machineId"`: Đặt khác `"pc-nha"` (ví dụ `"pc-cong-ty"`).
+- `"relayUrl"`: `https://antigravity-app.fly.dev` (**không có dấu `/` ở cuối**).
+- `"workspaces"`: Phải dùng đường dẫn tuyệt đối tồn tại trên Ubuntu (không dùng `~`, dùng `/home/ten_user/...`).
+- `"macros"` (tùy chọn): Nếu bỏ qua, Agent tự dùng 6 macro mặc định từ `config.json`. Anh có thể thêm mảng `"macros"` riêng vào `agent.config.json` nếu muốn nút riêng cho công việc ở công ty.
 
 ---
 
-### Bước 4: Khởi động Agent & kiểm tra kết nối
-Chạy trực tiếp bằng Node.js (không bị lỗi ExecutionPolicy):
-
-```powershell
+### Bước 4: Chạy thử Agent & kiểm tra kết nối
+```bash
 node agent.js
 ```
 
-Khi thấy banner sau là Agent đã khởi động:
+Thấy in ra:
 ```text
 ====================================================
  Antigravity Deck Local PC Agent READY
@@ -139,88 +133,111 @@ Khi thấy banner sau là Agent đã khởi động:
 ====================================================
 ```
 
-Mở **cửa sổ PowerShell khác** kiểm tra trạng thái kết nối lên Fly.io:
-```powershell
-Invoke-RestMethod -Uri http://127.0.0.1:3847/api/health
+Mở thêm 1 tab Terminal khác để kiểm tra health:
+```bash
+curl -s http://127.0.0.1:3847/api/health
 ```
-Kết quả phải có:
-- `agent : True`
-- `machineId : pc-cong-ty`
-- `relayConnected : True`
+Kết quả trả về có `"agent":true,"machineId":"pc-cong-ty","relayConnected":true` là đã nối thông lên Fly.io!
 
 ---
 
-## 3. Cho PC Công Ty tự chạy ngầm khi mở máy (Windows)
+## 3. Cho PC Công Ty (Ubuntu) tự chạy ngầm bằng systemd
 
-Để không phải mở cửa sổ PowerShell thủ công mỗi sáng:
+Cách chuẩn và sạch nhất trên Ubuntu là tạo một **systemd user service** để `agent.js` tự chạy ngầm mỗi khi đăng nhập và tự khởi động lại nếu crash:
 
-1. Nhấn `Win + R`, gõ `taskschd.msc` rồi Enter để mở **Task Scheduler**.
-2. Chọn **Create Basic Task...** -> đặt tên `Antigravity Deck Agent`.
-3. **Trigger**: chọn **When I log on** (khi đăng nhập Windows).
-4. **Action**: chọn **Start a program**:
-   - **Program/script**: `node.exe` *(hoặc đường dẫn đầy đủ như `C:\Program Files\nodejs\node.exe`, kiểm tra bằng lệnh `(Get-Command node).Source`)*
-   - **Add arguments**: `agent.js`
-   - **Start in**: đường dẫn thư mục chứa dự án trên PC Công Ty (ví dụ `D:\Tools\Antigravity-App`)
-5. Tick **Open the Properties dialog for this task when I click Finish**:
-   - Ở tab **Conditions**: bỏ tick *Start the task only if the computer is on AC power* (nếu dùng laptop công ty).
-   - Ở tab **Settings**: bỏ tick *Stop the task if it runs longer than 3 days*, và ở mục *If the task fails, restart every* chọn `1 minute` (3 lần).
-6. Chuột phải vào task vừa tạo -> **Run** để chạy thử ngay.
+1. Lấy đường dẫn thật của `node` và `agy` trên máy Ubuntu:
+   ```bash
+   which node
+   which agy
+   ```
+   *(Ví dụ `node` ở `/usr/bin/node` hoặc `/home/user/.nvm/versions/node/v22.x.x/bin/node`; `agy` ở `/home/user/.local/bin/agy` hoặc `/usr/local/bin/agy`).*
 
-*(Nếu muốn chạy ẩn hoàn toàn không hiện cửa sổ cmd đen, ở bước 4 dùng **Program/script** = `powershell.exe`, **Add arguments** = `-WindowStyle Hidden -NoProfile -Command "Set-Location 'D:\Tools\Antigravity-App'; node agent.js"`).*
+2. Tạo file service:
+   ```bash
+   mkdir -p ~/.config/systemd/user
+   cat <<'EOF' > ~/.config/systemd/user/antigravity-deck-agent.service
+   [Unit]
+   Description=Antigravity Deck Local PC Agent
+   After=network-online.target
+
+   [Service]
+   Type=simple
+   WorkingDirectory=%h/tools/Antigravity-App
+   ExecStart=/usr/bin/node agent.js
+   Restart=always
+   RestartSec=5
+   Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+
+   [Install]
+   WantedBy=default.target
+   EOF
+   ```
+   *(Nhớ sửa `WorkingDirectory` nếu anh clone repo ở thư mục khác, và sửa `ExecStart` + `PATH` cho khớp với kết quả `which node` / `which agy` nếu anh cài qua `nvm` hoặc thư mục riêng).*
+
+3. Bật và chạy service ngay:
+   ```bash
+   systemctl --user daemon-reload
+   systemctl --user enable --now antigravity-deck-agent
+   ```
+
+4. Kiểm tra trạng thái & log:
+   ```bash
+   systemctl --user status antigravity-deck-agent
+   journalctl --user -u antigravity-deck-agent -f
+   ```
+
+*(Nếu dùng `tmux` hoặc `screen` thay cho systemd: `tmux new -d -s deck 'cd ~/tools/Antigravity-App && node agent.js'` cũng chạy ngầm rất tiện).*
 
 ---
 
-## 4. Sử dụng trên iPhone 6 (iOS 12 Safari)
+## 4. Cài đặt / chạy lại trên PC Nhà (Windows)
+
+Trên PC Nhà (Windows):
+1. Đảm bảo plugin đã cài: `agy plugin list` có `antigravity-deck-plugin`.
+2. Đảm bảo `agent.config.json` có `"machineId": "pc-nha"`, `"relayUrl": "https://antigravity-app.fly.dev"`, và `"workspaces"` trỏ đúng thư mục Windows (`C:\\...`).
+3. Chạy `node agent.js` (tránh lỗi Windows chặn `.ps1`).
+4. Nếu muốn tự chạy khi đăng nhập Windows: dùng **Task Scheduler** tạo tác vụ `At log on` chạy `node.exe` với Arguments `agent.js` và `Start in` là `C:\Users\thaid\OneDrive\Desktop\antigravity-deck`.
+
+---
+
+## 5. Sử dụng trên iPhone 6 (iOS 12 Safari)
 
 1. Mở Safari trên iPhone 6, truy cập:
    `https://antigravity-app.fly.dev`
 2. Nhập mã PIN mặc định: **`2026`**.
-3. Bấm nút **Share** (ô vuông mũi tên lên) -> **Add to Home Screen** để dùng toàn màn hình.
-4. **Chọn máy cần điều khiển**:
-   - Trên tab **`DECK`**, chọn **`PC Nhà`** hoặc **`PC Công Ty`** ở dropdown đầu tiên.
-   - Đèn `ONLINE` màu xanh hiện lên là PC đó đang sẵn sàng nhận lệnh.
+3. Bấm **Share** -> **Add to Home Screen** để chạy toàn màn hình.
+4. **Chọn máy ở tab `DECK`**:
+   - Dropdown đầu tiên cho phép chọn **`PC Nhà`** hoặc **`PC Công Ty`**.
+   - Nhãn **`ONLINE`** màu xanh là máy đang kết nối sẵn sàng.
 5. **Chọn chế độ chạy lệnh (`agy -p`)**:
-   - **`auto (chạy tool)`** *(mặc định)*: cho phép `agy -p` chạy lệnh shell / kiểm tra git / chạy test ở chế độ headless.
-   - **`plan (chỉ hỏi)`**: chỉ lập kế hoạch/đọc, từ chối lệnh shell rủi ro trong headless mode.
-   - **`accept-edits`**: cho sửa file workspace trong headless mode.
+   - **`auto (chạy tool)`** *(mặc định)*: cho phép `agy -p` chạy lệnh shell / kiểm tra git / chạy test trong headless mode.
+   - **`plan (chỉ hỏi)`**: chỉ lập kế hoạch/đọc, từ chối chạy lệnh shell rủi ro trong headless mode.
+   - **`accept-edits`**: cho phép sửa file workspace trong headless mode.
 6. **4 chế độ bảo vệ Hook (`GUARD` / `STRICT` / `AUTO` / `KILL`)**:
-   - Mỗi PC có chế độ riêng độc lập.
-   - Khi đang mở phiên `agy` trên PC Công Ty mà bật `GUARD` hoặc `STRICT`, các thao tác `run_command` / `write_file` / `edit_file` sẽ bật popup **`ALLOW` / `DENY`** kèm nhãn **`PC Công Ty`** ngay trên iPhone 6.
+   - Áp dụng riêng cho từng PC (`PC Nhà` và `PC Công Ty` độc lập).
+   - Khi đang làm việc trên PC Công Ty với chế độ `GUARD` hoặc `STRICT`, các tool `run_command` / `write_file` / `edit_file` sẽ bật popup **`ALLOW` / `DENY`** kèm nhãn **`PC Công Ty`** trên iPhone 6.
    - Bấm **`KILL`** để chặn khẩn cấp mọi tool call của AI trên PC đang chọn.
 
 ---
 
-## 5. Cập nhật code khi có bản mới
+## 6. Cập nhật code khi có bản mới
 
-Trên PC Nhà hoặc PC Công Ty, mở PowerShell trong thư mục `Antigravity-App`:
-```powershell
+Trên PC Công Ty (Ubuntu):
+```bash
+cd ~/tools/Antigravity-App
 git pull origin main
+systemctl --user restart antigravity-deck-agent
 ```
-Sau đó tắt tiến trình `node agent.js` cũ (Ctrl+C hoặc Task Manager) và chạy lại `node agent.js`.
-*(File `agent.config.json` của từng máy sẽ được giữ nguyên vì nằm trong `.gitignore`).*
+*(Nếu chạy tay bằng `node agent.js`, nhấn `Ctrl+C` rồi chạy lại `node agent.js`. File `agent.config.json` không bị ghi đè khi `git pull`).*
 
 ---
 
-## 6. Deploy Cloud Relay 24/7 lên Fly.io / Docker (tham khảo)
+## 7. Deploy Cloud Relay 24/7 lên Fly.io / Docker (tham khảo)
 
-Dự án đã có sẵn [Dockerfile](Dockerfile) và [fly.toml](fly.toml) cấu hình cho Fly.io:
-- **Lưu ý cực kỳ quan trọng trên Fly.io**:
-  1. `PORT` trong `[env]` và `internal_port` trong `[http_service]` phải trùng nhau (`8080` trong `fly.toml` & `Dockerfile`).
-  2. `auto_stop_machines = "off"` và `min_machines_running = 1` để server chạy 24/7 không tự ngủ.
-  3. **Chỉ giữ đúng `1` Machine duy nhất** ở tab **Machines** trên Fly.io Dashboard (nếu để 2 Machines HA chạy song song, kết nối SSE của Agent và request của iPhone sẽ rơi vào 2 machine khác nhau gây lỗi *Mất kết nối stream tới PC Agent*).
-
----
-
-## 7. Chạy chế độ Local LAN không cần Cloud
-
-Nếu chỉ dùng nội bộ 1 PC và iPhone 6 chung Wi-Fi:
-1. Đảm bảo không có `node agent.js` đang chiếm cổng `3847`.
-2. Chạy `node server.js` (hoặc `.\start-deck.ps1`).
-3. Mở Safari trên iPhone 6 tới `http://<IP-Windows>:3847`, nhập PIN `2026`.
-4. Nếu iPhone không vào được qua Wi-Fi, mở PowerShell quyền Administrator và mở cổng `3847`:
-   ```powershell
-   New-NetFirewallRule -DisplayName "Antigravity Deck 3847" -Direction Inbound -LocalPort 3847 -Protocol TCP -Action Allow
-   ```
+Dự án đã có sẵn [Dockerfile](Dockerfile) và [fly.toml](fly.toml):
+- `PORT` trong `[env]` và `internal_port` trong `[http_service]` phải trùng nhau (`8080`).
+- `auto_stop_machines = "off"` và `min_machines_running = 1` để server chạy 24/7.
+- **Chỉ giữ đúng `1` Machine duy nhất** ở tab **Machines** trên Fly.io Dashboard (nếu để 2 Machines HA chạy song song sẽ xảy ra lỗi *Mất kết nối stream tới PC Agent*).
 
 ---
 
@@ -228,16 +245,16 @@ Nếu chỉ dùng nội bộ 1 PC và iPhone 6 chung Wi-Fi:
 
 | Triệu chứng / Lỗi | Nguyên nhân | Cách khắc phục |
 |---|---|---|
-| `running scripts is disabled on this system` khi chạy `.ps1` | Windows chặn script chưa ký | Chạy trực tiếp `agy plugin install plugin\antigravity-deck-plugin` và `node agent.js` |
-| `EADDRINUSE: address already in use 127.0.0.1:3847` | Đang chạy trùng `server.js` hoặc 2 bản `agent.js` cùng lúc | Đóng tiến trình Node cũ đang giữ cổng `3847` rồi chạy lại `node agent.js` |
+| `[spawn error] spawn agy ENOENT` trên Ubuntu | `systemd` không thấy `agy` trong `PATH` | Chạy `which agy` rồi điền đường dẫn tuyệt đối vào `"agyExecutable"` trong `agent.config.json`, hoặc bổ sung `Environment=PATH=...` vào file `.service` |
+| `EADDRINUSE: address already in use 127.0.0.1:3847` | Đang chạy trùng 2 tiến trình `agent.js` hoặc `server.js` | Kiểm tra `ss -tulpn \| grep 3847` (Ubuntu) / đóng tiến trình cũ rồi chạy lại |
 | `Mất kết nối stream tới PC Agent` hoặc không hiện workspaces | Fly.io đang chạy >= 2 Machines song song | Vào Fly.io Dashboard -> **Machines** -> xóa bớt để giữ đúng **1 Machine** |
-| Chạy lệnh từ iPhone trả về rỗng hoặc báo `headless mode cannot prompt` | Đang chọn mode `plan` khi lệnh cần chạy shell | Chọn **`auto (chạy tool)`** ở dropdown kế bên ô workspace trên iPhone |
-| `relayConnected: false` ở `/api/health` | Sai `relayUrl`, mất mạng, hoặc mạng công ty chặn HTTPS | Kiểm tra `relayUrl` trong `agent.config.json` và thử `Invoke-RestMethod https://antigravity-app.fly.dev/api/health` |
-| Đổi `agent.config.json` nhưng trên iPhone chưa thấy workspace mới | Agent chỉ đọc config lúc khởi động | Tắt `node agent.js` và chạy lại |
+| Chạy lệnh từ iPhone trả về rỗng / `headless mode cannot prompt` | Đang chọn mode `plan` cho lệnh cần chạy shell | Chọn **`auto (chạy tool)`** ở dropdown kế bên ô workspace trên iPhone |
+| `relayConnected: false` ở `/api/health` | Sai `relayUrl`, mất mạng, hoặc firewall công ty chặn HTTPS | Kiểm tra `curl -s https://antigravity-app.fly.dev/api/health` trên máy Ubuntu |
+| Sửa `agent.config.json` nhưng iPhone chưa cập nhật workspace mới | Agent chỉ đọc config khi khởi động | Khởi động lại `agent.js` (`systemctl --user restart antigravity-deck-agent`) |
 
 ---
 
 ## Chạy bộ kiểm thử
-```powershell
-node --test tests\deck.test.js tests\relay.test.js
+```bash
+node --test tests/deck.test.js tests/relay.test.js
 ```

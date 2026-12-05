@@ -81,6 +81,11 @@ test('risk classifier categorizes HIGH, MEDIUM, and LOW tool calls', function ()
     toolCall: { name: 'read_file', args: { Path: 'C:/test/a.txt' } }
   });
   assert.equal(lowRead.risk, 'LOW');
+
+  var highLinuxSsh = riskLib.classifyToolCall({
+    toolCall: { name: 'write_file', args: { Path: '/home/user/.ssh/authorized_keys' } }
+  });
+  assert.equal(highLinuxSsh.risk, 'HIGH');
 });
 
 test('server enforces PIN auth and handles full approval + session rule + kill switch flow', async function () {

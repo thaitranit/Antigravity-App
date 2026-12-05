@@ -1,8 +1,3 @@
-# fly.toml app configuration file generated for antigravity-app on 2026-12-05T17:45:45Z
-#
-# See https://docs.fly.io/reference/configuration for information about how to use this file.
-#
-
 app = 'antigravity-app'
 primary_region = 'iad'
 
@@ -12,7 +7,7 @@ primary_region = 'iad'
 [env]
   DECK_PIN = '2026'
   HOST = '0.0.0.0'
-  PORT = '3847'
+  PORT = '8080'
   RELAY_STATE_FILE = '/data/relay-state.json'
 
 [http_service]

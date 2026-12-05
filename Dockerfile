@@ -6,10 +6,10 @@ COPY package.json relay-server.js ./
 COPY lib ./lib
 COPY public ./public
 
-ENV PORT=3847
+ENV PORT=8080
 ENV HOST=0.0.0.0
 ENV RELAY_STATE_FILE=/data/relay-state.json
 
-EXPOSE 3847
+EXPOSE 8080
 
 CMD ["node", "relay-server.js"]

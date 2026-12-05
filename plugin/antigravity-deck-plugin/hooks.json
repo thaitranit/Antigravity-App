@@ -1,0 +1,42 @@
+{
+  "antigravity-deck": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node hooks/deck_hook.js",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command|write_file|edit_file|call_mcp_tool|invoke_subagent|swarm",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node hooks/deck_hook.js",
+            "timeout": 120
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node hooks/deck_hook.js",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node hooks/deck_hook.js",
+        "timeout": 5
+      }
+    ]
+  }
+}

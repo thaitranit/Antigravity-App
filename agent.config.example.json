@@ -1,0 +1,22 @@
+{
+  "machineId": "pc-nha",
+  "machineName": "PC Nhà",
+  "relayUrl": "https://your-relay-domain.com",
+  "relaySecret": "",
+  "localHookPort": 3847,
+  "localHookHost": "127.0.0.1",
+  "defaultMode": "GUARD",
+  "agyExecutable": "agy",
+  "workspaces": [
+    {
+      "id": "desktop",
+      "name": "Desktop Workspace",
+      "path": "C:\\Users\\thaid\\OneDrive\\Desktop"
+    },
+    {
+      "id": "deck",
+      "name": "Antigravity Deck",
+      "path": "C:\\Users\\thaid\\OneDrive\\Desktop\\antigravity-deck"
+    }
+  ]
+}

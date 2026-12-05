@@ -1,0 +1,6 @@
+agent.config.json
+relay.config.json
+node_modules
+tests
+*.ps1
+.git

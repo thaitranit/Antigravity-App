@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AGY Deck">
+  <meta name="theme-color" content="#0b0f17">
+  <title>Antigravity Deck</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="/icon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <!-- PIN Lock Overlay -->
+  <div id="pin-screen" class="overlay-screen hidden">
+    <div class="pin-card">
+      <div class="pin-logo">AGY DECK</div>
+      <div class="pin-sub">Nhập mã PIN hiển thị trên Windows</div>
+      <div id="pin-dots" class="pin-dots"></div>
+      <div id="pin-error" class="pin-error"></div>
+      <div id="pin-pad" class="pin-pad">
+        <button type="button" class="pin-key" data-key="1">1</button>
+        <button type="button" class="pin-key" data-key="2">2</button>
+        <button type="button" class="pin-key" data-key="3">3</button>
+        <button type="button" class="pin-key" data-key="4">4</button>
+        <button type="button" class="pin-key" data-key="5">5</button>
+        <button type="button" class="pin-key" data-key="6">6</button>
+        <button type="button" class="pin-key" data-key="7">7</button>
+        <button type="button" class="pin-key" data-key="8">8</button>
+        <button type="button" class="pin-key" data-key="9">9</button>
+        <button type="button" class="pin-key pin-key-fn" data-key="clear">Xóa</button>
+        <button type="button" class="pin-key" data-key="0">0</button>
+        <button type="button" class="pin-key pin-key-ok" data-key="ok">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Priority Approval Modal Overlay -->
+  <div id="approval-modal" class="approval-modal hidden">
+    <div class="approval-card">
+      <div class="approval-header">
+        <span id="apr-risk" class="badge badge-medium">MEDIUM</span>
+        <span id="apr-machine" class="apr-machine hidden"></span>
+        <span id="apr-tool" class="apr-tool">run_command</span>
+        <span id="apr-queue" class="apr-queue"></span>
+      </div>
+      <div id="apr-title" class="apr-title">Run Shell Command</div>
+      <div class="apr-meta" id="apr-meta"></div>
+      <pre id="apr-detail" class="apr-detail"></pre>
+      <div class="apr-timer-wrap">
+        <div id="apr-timer-bar" class="apr-timer-bar"></div>
+      </div>
+      <div class="apr-timer-text" id="apr-timer-text">Chờ phê duyệt...</div>
+
+      <div class="apr-actions">
+        <button type="button" id="btn-allow" class="btn-decision btn-allow">ALLOW</button>
+        <button type="button" id="btn-deny" class="btn-decision btn-deny">DENY</button>
+      </div>
+      <div class="apr-sub-actions">
+        <button type="button" id="btn-allow-session" class="btn-sub">Allow Similar (Session)</button>
+        <button type="button" id="btn-deny-safe" class="btn-sub btn-sub-warn">Deny: Đổi cách an toàn</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app-shell">
+    <!-- Top Status & Mode Bar -->
+    <header class="top-bar">
+      <div class="top-row-1">
+        <div class="brand-group">
+          <span id="conn-dot" class="conn-dot conn-off"></span>
+          <span class="brand-title">AGY DECK</span>
+          <span id="pc-host" class="pc-host">Windows</span>
+        </div>
+        <div class="stats-group">
+          <span id="stat-cpu" class="stat-pill">CPU --%</span>
+          <span id="stat-ram" class="stat-pill">RAM --%</span>
+          <button type="button" id="btn-sound" class="sound-pill">Mute</button>
+        </div>
+      </div>
+      <div class="mode-strip" id="mode-strip">
+        <button type="button" class="mode-btn" data-mode="GUARD">GUARD</button>
+        <button type="button" class="mode-btn" data-mode="STRICT">STRICT</button>
+        <button type="button" class="mode-btn" data-mode="AUTO">AUTO</button>
+        <button type="button" class="mode-btn mode-kill" data-mode="LOCKED">KILL</button>
+      </div>
+    </header>
+
+    <!-- Pending Alert Banner (if minimized or fallback indicator) -->
+    <div id="pending-banner" class="pending-banner hidden">
+      <span id="pending-banner-text">Có lệnh đang chờ phê duyệt!</span>
+      <button type="button" id="btn-open-approval" class="btn-banner">Mở ngay</button>
+    </div>
+
+    <!-- Main Scrollable Viewport -->
+    <main class="main-area">
+      <!-- TAB 1: COMMAND DECK -->
+      <section id="tab-deck" class="tab-panel active">
+        <div class="prompt-box">
+          <div id="machine-row" class="machine-row hidden">
+            <select id="machine-select" class="machine-select"></select>
+            <span id="machine-status-pill" class="machine-pill offline">OFFLINE</span>
+          </div>
+          <div class="prompt-top">
+            <select id="ws-select" class="ws-select"></select>
+            <select id="agy-mode-select" class="agy-mode-select">
+              <option value="plan">plan</option>
+              <option value="accept-edits">accept-edits</option>
+              <option value="auto">auto</option>
+            </select>
+          </div>
+          <div class="prompt-input-row">
+            <input type="text" id="prompt-input" class="prompt-input" placeholder="Nhập hoặc đọc giọng nói lệnh cho Antigravity...">
+            <button type="button" id="btn-run-prompt" class="btn-send">RUN</button>
+          </div>
+          <div id="deck-error" class="deck-error hidden"></div>
+        </div>
+
+        <div class="section-label">1-TAP COMMANDS</div>
+        <div id="macro-grid" class="macro-grid"></div>
+      </section>
+
+      <!-- TAB 2: LIVE STREAM & RUNS -->
+      <section id="tab-live" class="tab-panel">
+        <div class="section-header-row">
+          <span class="section-label">ACTIVE &amp; RECENT RUNS</span>
+          <button type="button" id="btn-refresh" class="btn-mini">Refresh</button>
+        </div>
+        <div id="runs-list" class="runs-list"></div>
+
+        <div class="section-label">LIFECYCLE EVENTS</div>
+        <div id="activity-list" class="activity-list"></div>
+      </section>
+
+      <!-- TAB 3: RULES & FOCUS -->
+      <section id="tab-rules" class="tab-panel">
+        <div class="card-block">
+          <div class="card-title-row">
+            <span class="section-label">FOCUS TIMER (POMODORO)</span>
+            <span id="pomo-display" class="pomo-time">25:00</span>
+          </div>
+          <div class="pomo-controls">
+            <button type="button" id="btn-pomo-toggle" class="btn-sub">Start 25m</button>
+            <button type="button" id="btn-pomo-reset" class="btn-sub">Reset</button>
+          </div>
+        </div>
+
+        <div class="card-block">
+          <div class="card-title-row">
+            <span class="section-label">SESSION ALLOW RULES</span>
+            <button type="button" id="btn-clear-rules" class="btn-mini">Clear All</button>
+          </div>
+          <div id="rules-list" class="rules-list"></div>
+        </div>
+
+        <div class="card-block">
+          <div class="section-label">SYSTEM &amp; AUDIO</div>
+          <div class="pomo-controls">
+            <button type="button" id="btn-test-beep" class="btn-sub">Test Alert Sound</button>
+            <button type="button" id="btn-logout-pin" class="btn-sub">Lock PIN</button>
+          </div>
+          <p class="hint-text">Mẹo iPhone 6 (Chimera): Vào Safari -&gt; Share -&gt; Add to Home Screen để chạy toàn màn hình không thanh địa chỉ như Stream Deck thật.</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Navigation -->
+    <nav class="bottom-nav">
+      <button type="button" class="nav-btn active" data-tab="deck">
+        <span class="nav-title">DECK</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="live">
+        <span class="nav-title">LIVE</span>
+        <span id="live-badge" class="nav-badge hidden">0</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="rules">
+        <span class="nav-title">RULES</span>
+      </button>
+    </nav>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

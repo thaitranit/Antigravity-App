@@ -1,0 +1,5 @@
+agent.config.json
+relay.config.json
+data/
+node_modules/
+*.log

@@ -1,0 +1,77 @@
+{
+  "port": 3847,
+  "host": "0.0.0.0",
+  "pin": "2026",
+  "defaultMode": "GUARD",
+  "approvalTimeoutMs": 110000,
+  "timeoutFallbackDecision": "ask",
+  "agyExecutable": "agy",
+  "workspaces": [
+    {
+      "id": "desktop",
+      "name": "Desktop Workspace",
+      "path": "C:\\Users\\thaid\\OneDrive\\Desktop"
+    },
+    {
+      "id": "deck",
+      "name": "Antigravity Deck",
+      "path": "C:\\Users\\thaid\\OneDrive\\Desktop\\antigravity-deck"
+    }
+  ],
+  "macros": [
+    {
+      "id": "git-review",
+      "label": "Git Review",
+      "sub": "Kiểm tra diff & trạng thái",
+      "color": "blue",
+      "type": "agy",
+      "mode": "plan",
+      "prompt": "Check git status and summarize recent uncommitted changes or directory status concisely."
+    },
+    {
+      "id": "run-tests",
+      "label": "Run & Fix Tests",
+      "sub": "Chạy test và chẩn đoán lỗi",
+      "color": "green",
+      "type": "agy",
+      "mode": "accept-edits",
+      "prompt": "Find and run the project tests. If anything fails, explain the root cause clearly."
+    },
+    {
+      "id": "code-audit",
+      "label": "Quick Audit",
+      "sub": "Rà soát bug & bảo mật",
+      "color": "amber",
+      "type": "agy",
+      "mode": "plan",
+      "prompt": "Review the key files in the workspace for bugs, edge cases, or security risks and give a short checklist."
+    },
+    {
+      "id": "summarize-ws",
+      "label": "Project Map",
+      "sub": "Tóm tắt cấu trúc dự án",
+      "color": "purple",
+      "type": "agy",
+      "mode": "plan",
+      "prompt": "List the project structure and explain what each main module does in 5 bullet points."
+    },
+    {
+      "id": "dev-status",
+      "label": "PC Health",
+      "sub": "Kiểm tra tiến trình & port",
+      "color": "cyan",
+      "type": "agy",
+      "mode": "plan",
+      "prompt": "Check listening ports, node/git status, and disk free space briefly using read-only commands."
+    },
+    {
+      "id": "clean-temp",
+      "label": "Cleanup Plan",
+      "sub": "Gợi ý dọn file rác an toàn",
+      "color": "rose",
+      "type": "agy",
+      "mode": "plan",
+      "prompt": "Inspect the workspace for temporary or unused files and propose a cleanup list without deleting anything yet."
+    }
+  ]
+}

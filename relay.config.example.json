@@ -1,0 +1,10 @@
+{
+  "port": 3847,
+  "host": "0.0.0.0",
+  "pin": "2026",
+  "relaySecret": "",
+  "defaultMode": "GUARD",
+  "approvalTimeoutMs": 110000,
+  "agentOfflineTimeoutMs": 20000,
+  "stateFile": "./data/relay-state.json"
+}

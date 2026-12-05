@@ -1,0 +1,10 @@
+{
+  "name": "antigravity-deck-plugin",
+  "displayName": "Antigravity Command & Approval Deck",
+  "version": "1.0.0",
+  "logo": "assets/logo.svg",
+  "description": "Connects Antigravity lifecycle hooks (PreToolUse, PostToolUse, SessionStart, Stop) to your iPhone 6 Command & Approval Deck.",
+  "author": {
+    "name": "Local Antigravity Deck"
+  }
+}

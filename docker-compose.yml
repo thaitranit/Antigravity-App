@@ -1,0 +1,18 @@
+services:
+  antigravity-deck-relay:
+    build: .
+    container_name: antigravity-deck-relay
+    restart: unless-stopped
+    ports:
+      - "3847:3847"
+    environment:
+      PORT: "3847"
+      HOST: "0.0.0.0"
+      DECK_PIN: "2026"
+      RELAY_SECRET: ""
+      RELAY_STATE_FILE: "/data/relay-state.json"
+    volumes:
+      - relay_data:/data
+
+volumes:
+  relay_data:

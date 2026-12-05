@@ -115,6 +115,7 @@ function createLocalAgent(options) {
   var streamRes = null;
   var reconnectTimer = null;
   var heartbeatTimer = null;
+  var lastStreamDataAt = 0;
   var backoffMs = 500;
 
   function applySessionRulesArray(list) {
@@ -383,13 +384,25 @@ function createLocalAgent(options) {
         }
         state.relayConnected = true;
         backoffMs = 500;
+        lastStreamDataAt = Date.now();
         streamRes = res;
 
         var buffer = '';
         var currentEvent = 'message';
         var currentData = [];
+        var closed = false;
+
+        function onStreamClosed() {
+          if (closed) return;
+          closed = true;
+          if (streamRes === res) streamRes = null;
+          if (streamReq === req) streamReq = null;
+          state.relayConnected = false;
+          scheduleReconnect();
+        }
 
         res.on('data', function (chunk) {
+          lastStreamDataAt = Date.now();
           buffer += chunk.toString('utf8');
           var lines = buffer.split(/\r?\n/);
           buffer = lines.pop() || '';
@@ -411,14 +424,13 @@ function createLocalAgent(options) {
           }
         });
 
-        res.on('end', function () {
-          streamRes = null;
-          state.relayConnected = false;
-          scheduleReconnect();
-        });
+        res.on('end', onStreamClosed);
+        res.on('close', onStreamClosed);
+        res.on('error', onStreamClosed);
       });
 
       req.on('error', function () {
+        if (streamReq === req) streamReq = null;
         state.relayConnected = false;
         scheduleReconnect();
       });
@@ -568,6 +580,18 @@ function createLocalAgent(options) {
         connectToRelay();
         heartbeatTimer = setInterval(function () {
           if (state.stopped) return;
+          if (state.relayConnected && lastStreamDataAt > 0 && (Date.now() - lastStreamDataAt) > 45000) {
+            state.relayConnected = false;
+            if (streamRes) {
+              try { streamRes.destroy(); } catch (e) {}
+              streamRes = null;
+            }
+            if (streamReq) {
+              try { streamReq.destroy(); } catch (e2) {}
+              streamReq = null;
+            }
+            scheduleReconnect();
+          }
           relayHttpRequest(config.relayUrl, config.relaySecret, 'POST', '/api/agent/heartbeat', {
             machineId: config.machineId,
             machineName: config.machineName,

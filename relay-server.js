@@ -46,6 +46,7 @@ function createRelayServer(options) {
   var state = {
     machines: new Map(),
     pendingApprovals: new Map(),
+    pendingRpc: new Map(),
     sseClients: new Set()
   };
 
@@ -198,6 +199,7 @@ function createRelayServer(options) {
         machineId: machine.id,
         label: run.label,
         workspaceName: run.workspaceName,
+        conversationId: run.conversationId || '',
         status: run.status,
         startedAt: run.startedAt,
         endedAt: run.endedAt,
@@ -207,6 +209,37 @@ function createRelayServer(options) {
     });
     list.sort(function (a, b) { return b.startedAt - a.startedAt; });
     return list.slice(0, 12);
+  }
+
+  function callAgentRpc(machine, action, params, timeoutMs) {
+    if (!machine) return Promise.reject(new Error('Chưa có PC nào kết nối Relay'));
+    if (!machine.online) return Promise.reject(new Error('Máy "' + machine.name + '" đang offline'));
+    var rpcId = httpUtils.createId('rpc');
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () {
+        if (state.pendingRpc.has(rpcId)) {
+          state.pendingRpc.delete(rpcId);
+          reject(new Error('PC Agent phản hồi quá lâu (timeout)'));
+        }
+      }, timeoutMs || 15000);
+
+      state.pendingRpc.set(rpcId, {
+        timer: timer,
+        resolve: resolve,
+        reject: reject
+      });
+
+      var delivered = sendToAgent(machine, 'rpc_request', {
+        rpcId: rpcId,
+        action: action,
+        params: params || {}
+      });
+      if (!delivered) {
+        clearTimeout(timer);
+        state.pendingRpc.delete(rpcId);
+        reject(new Error('Mất kết nối stream tới PC Agent'));
+      }
+    });
   }
 
   function serializePending() {
@@ -615,6 +648,25 @@ function createRelayServer(options) {
       return true;
     }
 
+    if (pathname === '/api/agent/rpc-response' && method === 'POST') {
+      httpUtils.readJsonBody(req, 8 * 1024 * 1024).then(function (body) {
+        var entry = state.pendingRpc.get(String(body.rpcId || ''));
+        if (entry) {
+          state.pendingRpc.delete(body.rpcId);
+          clearTimeout(entry.timer);
+          if (body.ok) {
+            entry.resolve(body.data);
+          } else {
+            entry.reject(new Error(body.error || 'PC action failed'));
+          }
+        }
+        httpUtils.sendJson(res, 200, { ok: true });
+      }).catch(function (err) {
+        httpUtils.sendJson(res, 400, { error: err.message });
+      });
+      return true;
+    }
+
     return false;
   }
 
@@ -788,6 +840,7 @@ function createRelayServer(options) {
             machineId: machine.id,
             label: resolvedInput.label,
             workspaceName: resolvedInput.workspaceName,
+            conversationId: resolvedInput.conversationId || '',
             status: 'running',
             startedAt: Date.now(),
             endedAt: null,
@@ -815,7 +868,10 @@ function createRelayServer(options) {
             prompt: resolvedInput.promptText,
             label: resolvedInput.label,
             workspaceName: resolvedInput.workspaceName,
-            mode: resolvedInput.agyMode
+            mode: resolvedInput.agyMode,
+            conversationId: resolvedInput.conversationId || '',
+            model: resolvedInput.model || '',
+            effort: resolvedInput.effort || ''
           });
           if (!delivered) {
             runRecord.status = 'failed';
@@ -864,6 +920,18 @@ function createRelayServer(options) {
           httpUtils.sendJson(res, 200, { ok: true });
         }).catch(function (err) {
           httpUtils.sendJson(res, 400, { error: err.message });
+        });
+        return;
+      }
+
+      if (pathname === '/api/pc/action' && method === 'POST') {
+        httpUtils.readJsonBody(req).then(function (body) {
+          var machine = pickMachine(body.machineId);
+          return callAgentRpc(machine, body.action, body.params, 15000).then(function (data) {
+            httpUtils.sendJson(res, 200, { ok: true, data: data });
+          });
+        }).catch(function (err) {
+          httpUtils.sendJson(res, 502, { error: err.message });
         });
         return;
       }
@@ -930,6 +998,11 @@ function createRelayServer(options) {
       if (entry.timer) clearTimeout(entry.timer);
     });
     state.pendingApprovals.clear();
+    state.pendingRpc.forEach(function (entry) {
+      if (entry.timer) clearTimeout(entry.timer);
+      entry.reject(new Error('Relay server shutting down'));
+    });
+    state.pendingRpc.clear();
     state.sseClients.forEach(function (clientRes) {
       try { clientRes.end(); } catch (e) {}
     });

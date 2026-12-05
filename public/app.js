@@ -16,6 +16,13 @@
     runs: [],
     workspaces: [],
     macros: [],
+    conversations: [],
+    models: [],
+    gitFiles: [],
+    gitBranch: '',
+    selectedGitFile: '',
+    screenAutoTimer: null,
+    screenAutoEnabled: false,
     stats: null,
     activeTab: 'deck',
     eventSource: null,
@@ -25,7 +32,8 @@
     pomoSeconds: 25 * 60,
     pomoRunning: false,
     pomoTimer: null,
-    lastAlertedApprovalId: ''
+    lastAlertedApprovalId: '',
+    metaLoadedForMachine: ''
   };
 
   try {
@@ -79,6 +87,14 @@
     xhr.send(body ? JSON.stringify(body) : null);
   }
 
+  function pcAction(action, params, cb) {
+    apiRequest('POST', '/api/pc/action', {
+      machineId: state.selectedMachineId || undefined,
+      action: action,
+      params: params || {}
+    }, cb);
+  }
+
   function showDeckError(msg) {
     var box = el('deck-error');
     if (!msg) {
@@ -88,6 +104,17 @@
     }
     box.innerHTML = escapeHtml(msg);
     box.className = 'deck-error';
+  }
+
+  function setInlineMsg(id, msg, isErr) {
+    var box = el(id);
+    if (!msg) {
+      box.className = 'inline-msg hidden';
+      box.innerHTML = '';
+      return;
+    }
+    box.className = isErr ? 'inline-msg err' : 'inline-msg';
+    box.innerHTML = escapeHtml(msg);
   }
 
   function findMachineById(id) {
@@ -105,7 +132,7 @@
     return true;
   }
 
-  /* Web Audio Alert (unlocked on first user tap on iOS 12) */
+  /* Web Audio Alert */
   function unlockAudio() {
     var AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -303,6 +330,31 @@
     if (prev) sel.value = prev;
   }
 
+  function renderConversations() {
+    var sel = el('conv-select');
+    var prev = sel.value;
+    var html = '<option value="">+ Phiên chat mới</option>';
+    for (var i = 0; i < state.conversations.length; i++) {
+      var c = state.conversations[i];
+      var label = (c.title || '(untitled)').slice(0, 32) + ' • ' + String(c.modified || '').slice(5);
+      html += '<option value="' + escapeHtml(c.id) + '">' + escapeHtml(label) + '</option>';
+    }
+    sel.innerHTML = html;
+    if (prev) sel.value = prev;
+  }
+
+  function renderModels() {
+    var sel = el('model-select');
+    var prev = sel.value;
+    var html = '<option value="">Model: Mặc định</option>';
+    for (var i = 0; i < state.models.length; i++) {
+      var m = state.models[i];
+      html += '<option value="' + escapeHtml(m.id) + '">' + escapeHtml(m.label || m.id) + '</option>';
+    }
+    sel.innerHTML = html;
+    if (prev) sel.value = prev;
+  }
+
   function renderMacros() {
     if (state.relayMode && !state.machines.length) {
       el('macro-grid').innerHTML = '<div class="empty-msg">Chạy <code>node agent.js</code> trên PC Nhà hoặc PC Công Ty để hiện workspace và macro tại đây.</div>';
@@ -336,6 +388,12 @@
       if (r.status === 'running') runningCount++;
       var statusCls = 'status-' + (r.status || 'running');
       var linesText = (r.lines || []).join('\n');
+      var actionsHtml = '';
+      if (r.status === 'running') {
+        actionsHtml += '<button type="button" class="btn-cancel-run" data-cancel-run="' + escapeHtml(r.id) + '">Cancel Run</button>';
+      } else if (r.conversationId) {
+        actionsHtml += '<button type="button" class="btn-continue-conv" data-continue-conv="' + escapeHtml(r.conversationId) + '" data-conv-title="' + escapeHtml(r.label) + '">Tiếp tục chat này</button>';
+      }
       html += '<div class="run-card">' +
         '<div class="run-head">' +
         '<span class="run-status ' + escapeHtml(statusCls) + '">' + escapeHtml(r.status) + '</span>' +
@@ -343,9 +401,7 @@
         '<div class="run-meta">' + escapeHtml(r.workspaceName) + ' • ' + formatTime(r.startedAt) + '</div>' +
         '</div>' +
         '<pre class="run-log">' + escapeHtml(linesText) + '</pre>' +
-        (r.status === 'running'
-          ? '<button type="button" class="btn-cancel-run" data-cancel-run="' + escapeHtml(r.id) + '">Cancel Run</button>'
-          : '') +
+        (actionsHtml ? ('<div class="run-actions-row">' + actionsHtml + '</div>') : '') +
         '</div>';
     }
     container.innerHTML = html;
@@ -390,6 +446,48 @@
     container.innerHTML = html;
   }
 
+  function renderGitFiles() {
+    el('code-branch').innerHTML = state.gitBranch ? escapeHtml(state.gitBranch) : '';
+    var container = el('code-files-list');
+    if (!state.gitFiles.length) {
+      container.innerHTML = '<div class="empty-msg">Workspace sạch — chưa có file nào thay đổi.</div>';
+      el('code-diff-card').className = 'card-block hidden';
+      return;
+    }
+    var html = '';
+    for (var i = 0; i < state.gitFiles.length; i++) {
+      var f = state.gitFiles[i];
+      var badgeCls = 'git-badge';
+      if (f.untracked) badgeCls += ' untracked';
+      else if (f.xy && f.xy.indexOf('D') >= 0) badgeCls += ' deleted';
+      else badgeCls += ' modified';
+      var activeCls = (f.path === state.selectedGitFile) ? ' active' : '';
+      html += '<button type="button" class="code-file-btn' + activeCls + '" data-git-file="' + escapeHtml(f.path) + '">' +
+        '<span class="' + badgeCls + '">' + escapeHtml(f.xy || 'M') + '</span>' +
+        escapeHtml(f.path) +
+        '</button>';
+    }
+    container.innerHTML = html;
+  }
+
+  function renderDiffLines(diffText) {
+    var lines = String(diffText || '').split(/\r?\n/);
+    var html = '';
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var cls = 'diff-line';
+      if (line.indexOf('+++') === 0 || line.indexOf('---') === 0 || line.indexOf('@@') === 0) {
+        cls += ' diff-hunk';
+      } else if (line.indexOf('+') === 0) {
+        cls += ' diff-add';
+      } else if (line.indexOf('-') === 0) {
+        cls += ' diff-del';
+      }
+      html += '<div class="' + cls + '">' + escapeHtml(line) + '</div>';
+    }
+    el('code-diff-view').innerHTML = html || '<div class="empty-msg">(Empty diff)</div>';
+  }
+
   function renderApprovalModal() {
     var queue = state.pendingApprovals;
     var modal = el('approval-modal');
@@ -400,6 +498,7 @@
       modal.className = 'approval-modal hidden';
       banner.className = 'pending-banner hidden';
       shell.className = 'app-shell';
+      el('apr-reason-input').value = '';
       if (state.countdownTimer) {
         clearInterval(state.countdownTimer);
         state.countdownTimer = null;
@@ -410,6 +509,7 @@
     var item = queue[0];
     if (state.lastAlertedApprovalId !== item.id) {
       state.lastAlertedApprovalId = item.id;
+      el('apr-reason-input').value = '';
       playAlertTone(item.risk === 'HIGH');
     }
 
@@ -458,6 +558,106 @@
     state.countdownTimer = setInterval(updateCountdown, 500);
   }
 
+  function loadDeckMetadata(forceRefresh) {
+    var targetKey = state.selectedMachineId || 'local';
+    if (!forceRefresh && state.metaLoadedForMachine === targetKey) return;
+    if (state.relayMode) {
+      var mach = findMachineById(state.selectedMachineId);
+      if (!mach || !mach.online) return;
+    }
+    state.metaLoadedForMachine = targetKey;
+
+    pcAction('conversations.list', {}, function (st, res) {
+      if (st === 200 && res && res.data && res.data.conversations) {
+        state.conversations = res.data.conversations;
+        renderConversations();
+      }
+    });
+    pcAction('models.list', { refresh: Boolean(forceRefresh) }, function (st, res) {
+      if (st === 200 && res && res.data && res.data.models) {
+        state.models = res.data.models;
+        renderModels();
+      }
+    });
+  }
+
+  function loadGitStatus() {
+    setInlineMsg('code-status-msg', 'Đang đọc git status...', false);
+    pcAction('git.status', { workspaceId: el('ws-select').value }, function (st, res) {
+      if (st !== 200 || !res || !res.data) {
+        setInlineMsg('code-status-msg', (res && res.error) || 'Không thể kiểm tra Git trên PC', true);
+        return;
+      }
+      var d = res.data;
+      if (!d.isGit) {
+        state.gitFiles = [];
+        state.gitBranch = '';
+        renderGitFiles();
+        setInlineMsg('code-status-msg', 'Thư mục workspace hiện tại không phải Git repository.', true);
+        return;
+      }
+      setInlineMsg('code-status-msg', '', false);
+      state.gitFiles = d.files || [];
+      state.gitBranch = d.branch || '';
+      renderGitFiles();
+    });
+  }
+
+  function loadFileDiff(filePath) {
+    state.selectedGitFile = filePath;
+    renderGitFiles();
+    el('code-diff-title').innerHTML = 'DIFF: ' + escapeHtml(filePath);
+    el('code-diff-card').className = 'card-block';
+    el('code-diff-view').innerHTML = '<div class="empty-msg">Đang tải diff...</div>';
+    pcAction('git.diff', {
+      workspaceId: el('ws-select').value,
+      filePath: filePath
+    }, function (st, res) {
+      if (st === 200 && res && res.data) {
+        renderDiffLines(res.data.diff);
+      } else {
+        el('code-diff-view').innerHTML = '<div class="empty-msg">' + escapeHtml((res && res.error) || 'Lỗi đọc diff') + '</div>';
+      }
+    });
+  }
+
+  function captureRemoteScreen() {
+    setInlineMsg('screen-status-msg', 'Đang chụp màn hình PC...', false);
+    pcAction('screen.capture', { maxWidth: 960, quality: 58 }, function (st, res) {
+      if (st !== 200 || !res || !res.data || !res.data.base64) {
+        setInlineMsg('screen-status-msg', (res && res.error) || 'Chụp màn hình thất bại', true);
+        return;
+      }
+      setInlineMsg('screen-status-msg', '', false);
+      var img = el('screen-img');
+      img.src = 'data:' + (res.data.mime || 'image/jpeg') + ';base64,' + res.data.base64;
+      img.className = 'screen-img';
+      el('screen-empty').className = 'empty-msg hidden';
+    });
+  }
+
+  function setScreenAuto(enabled) {
+    state.screenAutoEnabled = Boolean(enabled);
+    var btn = el('btn-screen-auto');
+    if (state.screenAutoTimer) {
+      clearInterval(state.screenAutoTimer);
+      state.screenAutoTimer = null;
+    }
+    if (state.screenAutoEnabled) {
+      btn.className = 'btn-mini active';
+      btn.innerHTML = 'Auto 3s: ON';
+      captureRemoteScreen();
+      state.screenAutoTimer = setInterval(function () {
+        if (state.activeTab === 'screen') {
+          captureRemoteScreen();
+        }
+      }, 3000);
+    } else {
+      btn.className = 'btn-mini';
+      btn.innerHTML = 'Auto 3s: OFF';
+    }
+  }
+
   function applySnapshot(snap) {
     state.relayMode = Boolean(snap.relayMode);
     state.machines = snap.machines || [];
@@ -491,6 +691,7 @@
     renderActivity();
     renderRules();
     renderApprovalModal();
+    loadDeckMetadata(false);
   }
 
   /* SSE & Polling Fallback */
@@ -535,6 +736,7 @@
           return;
         }
         renderMachines();
+        loadDeckMetadata(false);
       });
 
       es.addEventListener('stats', function (evt) {
@@ -655,7 +857,7 @@
 
   function switchTab(tabName) {
     state.activeTab = tabName;
-    var panels = ['deck', 'live', 'rules'];
+    var panels = ['deck', 'live', 'code', 'screen', 'rules'];
     for (var i = 0; i < panels.length; i++) {
       var name = panels[i];
       el('tab-' + name).className = (name === tabName) ? 'tab-panel active' : 'tab-panel';
@@ -665,6 +867,11 @@
       var btn = navBtns[j];
       var t = btn.getAttribute('data-tab');
       btn.className = (t === tabName) ? 'nav-btn active' : 'nav-btn';
+    }
+    if (tabName === 'code') {
+      loadGitStatus();
+    } else if (tabName === 'screen' && !el('screen-img').getAttribute('src')) {
+      captureRemoteScreen();
     }
   }
 
@@ -677,11 +884,21 @@
   function bindEvents() {
     el('machine-select').addEventListener('change', function () {
       state.selectedMachineId = el('machine-select').value;
+      state.metaLoadedForMachine = '';
+      state.conversations = [];
+      state.models = [];
+      renderConversations();
+      renderModels();
       try {
         window.localStorage.setItem('agy_deck_machine', state.selectedMachineId);
       } catch (e) {}
       showDeckError('');
       fetchState();
+    });
+
+    el('btn-refresh-meta').addEventListener('click', function () {
+      state.metaLoadedForMachine = '';
+      loadDeckMetadata(true);
     });
 
     el('mode-strip').addEventListener('click', function (evt) {
@@ -716,7 +933,8 @@
 
     el('btn-deny').addEventListener('click', function () {
       unlockAudio();
-      decideCurrent('deny', false, 'Denied from iPhone Deck');
+      var customReason = String(el('apr-reason-input').value || '').trim();
+      decideCurrent('deny', false, customReason || 'Denied from iPhone Deck');
     });
 
     el('btn-allow-session').addEventListener('click', function () {
@@ -743,7 +961,9 @@
           apiRequest('POST', '/api/run', {
             machineId: state.selectedMachineId || undefined,
             macroId: macroId,
-            workspaceId: el('ws-select').value
+            workspaceId: el('ws-select').value,
+            conversationId: el('conv-select').value || undefined,
+            model: el('model-select').value || undefined
           }, function (status, data) {
             if (status === 200) {
               switchTab('live');
@@ -766,7 +986,9 @@
         machineId: state.selectedMachineId || undefined,
         prompt: prompt,
         workspaceId: el('ws-select').value,
-        mode: el('agy-mode-select').value
+        mode: el('agy-mode-select').value,
+        conversationId: el('conv-select').value || undefined,
+        model: el('model-select').value || undefined
       }, function (status, data) {
         if (status === 200) {
           el('prompt-input').value = '';
@@ -785,11 +1007,166 @@
         apiRequest('POST', '/api/runs/' + encodeURIComponent(runId) + '/cancel', {
           machineId: state.selectedMachineId || undefined
         });
+        return;
+      }
+      var convId = target.getAttribute('data-continue-conv');
+      if (convId) {
+        var title = target.getAttribute('data-conv-title') || convId.slice(0, 8);
+        var found = false;
+        for (var i = 0; i < state.conversations.length; i++) {
+          if (state.conversations[i].id === convId) {
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          state.conversations.unshift({ id: convId, title: title, modified: 'vừa xong' });
+          renderConversations();
+        }
+        el('conv-select').value = convId;
+        switchTab('deck');
+        try { el('prompt-input').focus(); } catch (e) {}
       }
     });
 
     el('btn-refresh').addEventListener('click', fetchState);
 
+    /* Code Tab Events */
+    el('btn-code-refresh').addEventListener('click', loadGitStatus);
+
+    el('code-files-list').addEventListener('click', function (evt) {
+      var node = evt.target;
+      while (node && node !== el('code-files-list')) {
+        if (node.getAttribute && node.getAttribute('data-git-file')) {
+          loadFileDiff(node.getAttribute('data-git-file'));
+          return;
+        }
+        node = node.parentNode;
+      }
+    });
+
+    el('btn-file-accept').addEventListener('click', function () {
+      if (!state.selectedGitFile) return;
+      pcAction('git.accept', {
+        workspaceId: el('ws-select').value,
+        filePath: state.selectedGitFile
+      }, function (st, res) {
+        if (st === 200) {
+          setInlineMsg('code-status-msg', 'Đã stage file: ' + state.selectedGitFile, false);
+          loadGitStatus();
+        } else {
+          setInlineMsg('code-status-msg', (res && res.error) || 'Lỗi stage file', true);
+        }
+      });
+    });
+
+    el('btn-file-reject').addEventListener('click', function () {
+      if (!state.selectedGitFile) return;
+      if (!window.confirm('Khôi phục (Revert) toàn bộ thay đổi ở file ' + state.selectedGitFile + '?')) return;
+      pcAction('git.reject', {
+        workspaceId: el('ws-select').value,
+        filePath: state.selectedGitFile
+      }, function (st, res) {
+        if (st === 200) {
+          setInlineMsg('code-status-msg', 'Đã revert file: ' + state.selectedGitFile, false);
+          state.selectedGitFile = '';
+          el('code-diff-card').className = 'card-block hidden';
+          loadGitStatus();
+        } else {
+          setInlineMsg('code-status-msg', (res && res.error) || 'Lỗi revert file', true);
+        }
+      });
+    });
+
+    el('btn-accept-all').addEventListener('click', function () {
+      var msg = String(el('commit-msg-input').value || '').trim();
+      if (!msg) {
+        setInlineMsg('code-status-msg', 'Vui lòng nhập nội dung commit trước khi Accept All.', true);
+        return;
+      }
+      pcAction('git.accept', {
+        workspaceId: el('ws-select').value,
+        commitMessage: msg
+      }, function (st, res) {
+        if (st === 200) {
+          el('commit-msg-input').value = '';
+          state.selectedGitFile = '';
+          el('code-diff-card').className = 'card-block hidden';
+          setInlineMsg('code-status-msg', 'Đã Accept & Commit thành công!', false);
+          loadGitStatus();
+        } else {
+          setInlineMsg('code-status-msg', (res && res.error) || 'Lỗi commit', true);
+        }
+      });
+    });
+
+    /* Screen Tab Events */
+    el('btn-screen-capture').addEventListener('click', captureRemoteScreen);
+
+    el('btn-screen-auto').addEventListener('click', function () {
+      setScreenAuto(!state.screenAutoEnabled);
+    });
+
+    el('screen-img').addEventListener('click', function (evt) {
+      var img = el('screen-img');
+      var rect = img.getBoundingClientRect();
+      if (!rect || !rect.width || !rect.height) return;
+      var rx = (evt.clientX - rect.left) / rect.width;
+      var ry = (evt.clientY - rect.top) / rect.height;
+      rx = Math.max(0, Math.min(1, rx));
+      ry = Math.max(0, Math.min(1, ry));
+
+      var dot = el('screen-tap-dot');
+      dot.style.left = String(Math.round(rx * 100)) + '%';
+      dot.style.top = String(Math.round(ry * 100)) + '%';
+      dot.className = 'screen-tap-dot';
+      setTimeout(function () { dot.className = 'screen-tap-dot hidden'; }, 800);
+
+      pcAction('screen.click', { rx: rx, ry: ry }, function (st, res) {
+        if (st !== 200) {
+          setInlineMsg('screen-status-msg', (res && res.error) || 'Click thất bại', true);
+          return;
+        }
+        setTimeout(captureRemoteScreen, 450);
+      });
+    });
+
+    el('screen-keys').addEventListener('click', function (evt) {
+      var btn = evt.target;
+      if (!btn || !btn.getAttribute) return;
+      var keyName = btn.getAttribute('data-key');
+      if (!keyName) return;
+      pcAction('screen.key', { key: keyName }, function (st, res) {
+        if (st !== 200) {
+          setInlineMsg('screen-status-msg', (res && res.error) || 'Gửi phím thất bại', true);
+          return;
+        }
+        setTimeout(captureRemoteScreen, 450);
+      });
+    });
+
+    function sendScreenText(withEnter) {
+      var txt = String(el('screen-text-input').value || '');
+      if (!txt) return;
+      pcAction('screen.type', { text: txt, enter: Boolean(withEnter) }, function (st, res) {
+        if (st === 200) {
+          el('screen-text-input').value = '';
+          setTimeout(captureRemoteScreen, 450);
+        } else {
+          setInlineMsg('screen-status-msg', (res && res.error) || 'Gõ chữ thất bại', true);
+        }
+      });
+    }
+
+    el('btn-screen-type').addEventListener('click', function () {
+      sendScreenText(false);
+    });
+
+    el('btn-screen-type-enter').addEventListener('click', function () {
+      sendScreenText(true);
+    });
+
+    /* Rules & Pomodoro Events */
     el('btn-clear-rules').addEventListener('click', function () {
       apiRequest('POST', '/api/rules/clear', {
         machineId: state.selectedMachineId || undefined

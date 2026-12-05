@@ -209,6 +209,7 @@ test('cloud relay bridges multiple PC agents, isolates modes/rules, and runs rem
     assert.equal(runRes.json.run.status, 'running');
 
     await new Promise(function (r) { setTimeout(r, 60); });
+    fakeProc.stdout.emit('data', Buffer.from('{"event":"init","conversation_id":"conv-xyz-1","init":{"cwd":"."}}\n'));
     fakeProc.stdout.emit('data', Buffer.from('{"text":"Building Work App..."}\n'));
     fakeProc.emit('close', 0);
 
@@ -217,7 +218,18 @@ test('cloud relay bridges multiple PC agents, isolates modes/rules, and runs rem
       var r = res.json.runs[0];
       return (r && r.status === 'completed') ? r : null;
     });
+    assert.equal(finalWorkState.conversationId, 'conv-xyz-1');
     assert.ok(finalWorkState.lines.some(function (l) { return l.indexOf('Building Work App...') >= 0; }));
+
+    // 3b. E2E Relay RPC action (git.status on pc-cong-ty)
+    var rpcRes = await httpRequestJson(relayPort, 'POST', '/api/pc/action', {
+      machineId: 'pc-cong-ty',
+      action: 'git.status',
+      params: { workspaceId: 'ws-work' }
+    }, authHeader);
+    assert.equal(rpcRes.status, 200);
+    assert.equal(rpcRes.json.ok, true);
+    assert.equal(typeof rpcRes.json.data.isGit, 'boolean');
 
     // 4. Offline machine rejects remote /api/run cleanly with 409
     await workAgent.close();

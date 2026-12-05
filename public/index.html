@@ -18,7 +18,7 @@
   <div id="pin-screen" class="overlay-screen hidden">
     <div class="pin-card">
       <div class="pin-logo">AGY DECK</div>
-      <div class="pin-sub">Nhập mã PIN hiển thị trên Windows</div>
+      <div class="pin-sub">Nhập mã PIN hiển thị trên máy chủ</div>
       <div id="pin-dots" class="pin-dots"></div>
       <div id="pin-error" class="pin-error"></div>
       <div id="pin-pad" class="pin-pad">
@@ -55,6 +55,8 @@
       </div>
       <div class="apr-timer-text" id="apr-timer-text">Chờ phê duyệt...</div>
 
+      <input type="text" id="apr-reason-input" class="apr-reason-input" placeholder="Lý do nếu từ chối / dặn dò AI (tùy chọn)...">
+
       <div class="apr-actions">
         <button type="button" id="btn-allow" class="btn-decision btn-allow">ALLOW</button>
         <button type="button" id="btn-deny" class="btn-decision btn-deny">DENY</button>
@@ -90,7 +92,7 @@
       </div>
     </header>
 
-    <!-- Pending Alert Banner (if minimized or fallback indicator) -->
+    <!-- Pending Alert Banner -->
     <div id="pending-banner" class="pending-banner hidden">
       <span id="pending-banner-text">Có lệnh đang chờ phê duyệt!</span>
       <button type="button" id="btn-open-approval" class="btn-banner">Mở ngay</button>
@@ -112,6 +114,15 @@
               <option value="plan">plan (chỉ hỏi)</option>
               <option value="accept-edits">accept-edits</option>
             </select>
+          </div>
+          <div class="prompt-sub-row">
+            <select id="conv-select" class="conv-select">
+              <option value="">+ Phiên chat mới</option>
+            </select>
+            <select id="model-select" class="model-select">
+              <option value="">Model: Mặc định</option>
+            </select>
+            <button type="button" id="btn-refresh-meta" class="btn-meta-refresh" title="Tải hội thoại & model">&#8635;</button>
           </div>
           <div class="prompt-input-row">
             <input type="text" id="prompt-input" class="prompt-input" placeholder="Nhập hoặc đọc giọng nói lệnh cho Antigravity...">
@@ -136,7 +147,76 @@
         <div id="activity-list" class="activity-list"></div>
       </section>
 
-      <!-- TAB 3: RULES & FOCUS -->
+      <!-- TAB 3: CODE DIFF & ACCEPT -->
+      <section id="tab-code" class="tab-panel">
+        <div class="section-header-row">
+          <span class="section-label">GIT CHANGES <span id="code-branch" class="code-branch"></span></span>
+          <button type="button" id="btn-code-refresh" class="btn-mini">Refresh</button>
+        </div>
+        <div id="code-status-msg" class="inline-msg hidden"></div>
+
+        <div id="code-files-list" class="code-files-list"></div>
+
+        <div id="code-diff-card" class="card-block hidden">
+          <div class="card-title-row">
+            <span id="code-diff-title" class="section-label">DIFF</span>
+          </div>
+          <div id="code-diff-view" class="diff-view"></div>
+          <div class="diff-file-actions">
+            <button type="button" id="btn-file-accept" class="btn-sub btn-accept">Accept (Stage)</button>
+            <button type="button" id="btn-file-reject" class="btn-sub btn-sub-warn">Revert File</button>
+          </div>
+        </div>
+
+        <div id="code-commit-box" class="card-block">
+          <div class="section-label">ACCEPT ALL &amp; COMMIT</div>
+          <div class="commit-row">
+            <input type="text" id="commit-msg-input" class="prompt-input commit-input" placeholder="Nội dung commit (ví dụ: feat: update code)...">
+            <button type="button" id="btn-accept-all" class="btn-send btn-commit">COMMIT</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: REMOTE SCREEN & INPUT -->
+      <section id="tab-screen" class="tab-panel">
+        <div class="section-header-row">
+          <span class="section-label">PC SCREEN CONTROL</span>
+          <div class="screen-top-btns">
+            <button type="button" id="btn-screen-auto" class="btn-mini">Auto 3s: OFF</button>
+            <button type="button" id="btn-screen-capture" class="btn-mini btn-mini-blue">Capture</button>
+          </div>
+        </div>
+        <div id="screen-status-msg" class="inline-msg hidden"></div>
+
+        <div id="screen-frame" class="screen-frame">
+          <img id="screen-img" class="screen-img hidden" alt="PC Screen">
+          <div id="screen-empty" class="empty-msg">Bấm Capture để xem màn hình PC và chạm để click chuột từ xa.</div>
+          <div id="screen-tap-dot" class="screen-tap-dot hidden"></div>
+        </div>
+
+        <div class="section-label">PHÍM TẮT NHANH (GỬI TỚI CỬA SỔ PC)</div>
+        <div id="screen-keys" class="key-grid">
+          <button type="button" class="key-btn" data-key="ENTER">Enter</button>
+          <button type="button" class="key-btn key-btn-primary" data-key="CTRL_ENTER">Ctrl+Enter</button>
+          <button type="button" class="key-btn" data-key="ESC">Esc</button>
+          <button type="button" class="key-btn" data-key="ALT_ENTER">Alt+Enter</button>
+          <button type="button" class="key-btn" data-key="CTRL_S">Ctrl+S</button>
+          <button type="button" class="key-btn" data-key="CTRL_C">Ctrl+C</button>
+          <button type="button" class="key-btn" data-key="UP">&#8593; Up</button>
+          <button type="button" class="key-btn" data-key="DOWN">&#8595; Down</button>
+        </div>
+
+        <div class="card-block">
+          <div class="section-label">GÕ CHỮ VÀO CỬA SỔ PC ĐANG MỞ</div>
+          <input type="text" id="screen-text-input" class="apr-reason-input" placeholder="Nhập hoặc đọc văn bản cần dán vào PC...">
+          <div class="pomo-controls">
+            <button type="button" id="btn-screen-type" class="btn-sub">Dán chữ</button>
+            <button type="button" id="btn-screen-type-enter" class="btn-sub btn-accept">Dán + Enter</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: RULES & FOCUS -->
       <section id="tab-rules" class="tab-panel">
         <div class="card-block">
           <div class="card-title-row">
@@ -163,12 +243,12 @@
             <button type="button" id="btn-test-beep" class="btn-sub">Test Alert Sound</button>
             <button type="button" id="btn-logout-pin" class="btn-sub">Lock PIN</button>
           </div>
-          <p class="hint-text">Mẹo iPhone 6 (Chimera): Vào Safari -&gt; Share -&gt; Add to Home Screen để chạy toàn màn hình không thanh địa chỉ như Stream Deck thật.</p>
+          <p class="hint-text">Mẹo iPhone 6: Vào Safari -&gt; Share -&gt; Add to Home Screen để chạy toàn màn hình không thanh địa chỉ như Stream Deck thật.</p>
         </div>
       </section>
     </main>
 
-    <!-- Bottom Tab Navigation -->
+    <!-- Bottom Tab Navigation (5 tabs) -->
     <nav class="bottom-nav">
       <button type="button" class="nav-btn active" data-tab="deck">
         <span class="nav-title">DECK</span>
@@ -176,6 +256,12 @@
       <button type="button" class="nav-btn" data-tab="live">
         <span class="nav-title">LIVE</span>
         <span id="live-badge" class="nav-badge hidden">0</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="code">
+        <span class="nav-title">CODE</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="screen">
+        <span class="nav-title">SCREEN</span>
       </button>
       <button type="button" class="nav-btn" data-tab="rules">
         <span class="nav-title">RULES</span>

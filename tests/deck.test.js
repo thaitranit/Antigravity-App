@@ -362,3 +362,86 @@ test('runner formats agy stream-json step updates cleanly and maps auto mode to 
   assert.equal(out[2], '[tool: run_command] git status');
   assert.equal(out[3], '[done] SUCCESS (1.5s)');
 });
+
+test('runner parses conversations, models, and captures conversationId metadata', function () {
+  var runner = require('../lib/runner');
+  assert.deepEqual(
+    runner.buildAgyArgs({
+      promptText: 'next',
+      agyMode: 'auto',
+      conversationId: 'conv-123',
+      model: 'gemini-4-neon-high',
+      effort: 'high'
+    }),
+    [
+      '-p', 'next', '--output-format', 'stream-json',
+      '--dangerously-skip-permissions',
+      '--conversation', 'conv-123',
+      '--model', 'gemini-4-neon-high',
+      '--effort', 'high'
+    ]
+  );
+
+  var convOut = [
+    'Saved conversations: 2',
+    'ID                                    SIZE      MODIFIED          STATUS  TITLE',
+    '899ac129-2244-4d8a-8998-ab289f08f0f2  2.7 MB    2026-11-29 21:48  idle    First Chat',
+    '29130c98-5dd0-4689-a81e-76e4da7011e7  2.5 MB    2026-12-05 23:36  idle    Second Chat'
+  ].join('\n');
+  var convs = runner.parseConversationsOutput(convOut);
+  assert.equal(convs.length, 2);
+  assert.equal(convs[0].id, '29130c98-5dd0-4689-a81e-76e4da7011e7');
+  assert.equal(convs[0].title, 'Second Chat');
+
+  var models = runner.parseModelsOutput('Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\n');
+  assert.equal(models.length, 1);
+  assert.equal(models[0].id, 'gemini-4-neon-high');
+
+  var metaSeen = null;
+  var fmt = runner.createAgyStreamFormatter(function () {}, function (meta) { metaSeen = meta; });
+  fmt.pushLine(JSON.stringify({ event: 'init', conversation_id: 'uuid-abc', init: { cwd: '.' } }));
+  assert.equal(metaSeen.conversationId, 'uuid-abc');
+});
+
+test('git-tools inspects diffs, accepts/commits, rejects changes, and blocks path traversal', async function () {
+  var os = require('os');
+  var gitTools = require('../lib/git-tools');
+  var tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-git-test-'));
+
+  try {
+    childProcess.execFileSync('git', ['init'], { cwd: tmpDir, windowsHide: true });
+    childProcess.execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: tmpDir, windowsHide: true });
+    childProcess.execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpDir, windowsHide: true });
+    childProcess.execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpDir, windowsHide: true });
+
+    fs.writeFileSync(path.join(tmpDir, 'a.txt'), 'line1\n', 'utf8');
+    childProcess.execFileSync('git', ['add', 'a.txt'], { cwd: tmpDir, windowsHide: true });
+    childProcess.execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpDir, windowsHide: true });
+
+    // Modify tracked file and add untracked file
+    fs.writeFileSync(path.join(tmpDir, 'a.txt'), 'line1\nline2\n', 'utf8');
+    fs.writeFileSync(path.join(tmpDir, 'b.txt'), 'hello\n', 'utf8');
+
+    var summary = await gitTools.getGitSummary(tmpDir);
+    assert.equal(summary.isGit, true);
+    assert.equal(summary.files.length, 2);
+
+    var diffA = await gitTools.getFileDiff(tmpDir, 'a.txt');
+    assert.ok(diffA.diff.indexOf('+line2') >= 0);
+
+    var diffB = await gitTools.getFileDiff(tmpDir, 'b.txt');
+    assert.equal(diffB.untracked, true);
+    assert.ok(diffB.diff.indexOf('+hello') >= 0);
+
+    await assert.rejects(gitTools.getFileDiff(tmpDir, '../outside.txt'), /escapes workspace root/);
+
+    await gitTools.rejectChanges(tmpDir, { filePath: 'a.txt' });
+    assert.equal(fs.readFileSync(path.join(tmpDir, 'a.txt'), 'utf8'), 'line1\n');
+
+    await gitTools.acceptChanges(tmpDir, { filePath: 'b.txt', commitMessage: 'add b' });
+    var cleanSummary = await gitTools.getGitSummary(tmpDir);
+    assert.equal(cleanSummary.files.length, 0);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

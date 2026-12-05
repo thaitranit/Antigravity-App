@@ -597,15 +597,16 @@ button, input, select {
 
 .nav-btn {
   float: left;
-  width: 33.3333%;
+  width: 20%;
   height: 54px;
   border: none;
   background-color: transparent;
   color: #64748b;
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.7px;
+  letter-spacing: 0.3px;
   position: relative;
+  padding: 0 2px;
 }
 
 .nav-btn.active {
@@ -870,4 +871,288 @@ button, input, select {
   font-size: 15px;
   background-color: #2563eb;
   border-color: #60a5fa;
+}
+
+/* Conversation & Model Selector Row */
+.prompt-sub-row {
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.conv-select {
+  float: left;
+  width: 54%;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background-color: #0f172a;
+  border: 1px solid #334155;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.model-select {
+  float: left;
+  width: 34%;
+  margin-left: 2%;
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background-color: #0f172a;
+  border: 1px solid #334155;
+  color: #a5b4fc;
+  font-size: 12px;
+}
+
+.btn-meta-refresh {
+  float: right;
+  width: 8%;
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid #334155;
+  background-color: #1e293b;
+  color: #cbd5e1;
+  font-size: 15px;
+  font-weight: 700;
+  padding: 0;
+}
+
+.run-actions-row {
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.btn-continue-conv {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #3b82f6;
+  background-color: #1e3a8a;
+  color: #dbeafe;
+  font-size: 11px;
+  font-weight: 700;
+  margin-right: 6px;
+}
+
+/* Custom Approval Reason Input */
+.apr-reason-input {
+  display: block;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background-color: #0f172a;
+  color: #ffffff;
+  font-size: 14px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Inline Status / Error */
+.inline-msg {
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  border-radius: 7px;
+  background-color: #1e293b;
+  border: 1px solid #334155;
+  color: #e2e8f0;
+  font-size: 12px;
+}
+
+.inline-msg.err {
+  background-color: #7f1d1d;
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
+/* Code Diff Tab */
+.code-branch {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background-color: #1e3a8a;
+  color: #93c5fd;
+  font-size: 10px;
+  margin-left: 4px;
+}
+
+.code-files-list {
+  margin-bottom: 10px;
+}
+
+.code-file-btn {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 9px 10px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  border: 1px solid #1f2937;
+  background-color: #111827;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-family: Menlo, Consolas, monospace;
+  word-break: break-all;
+}
+
+.code-file-btn.active {
+  border-color: #3b82f6;
+  background-color: #172554;
+}
+
+.git-badge {
+  display: inline-block;
+  min-width: 24px;
+  text-align: center;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  margin-right: 6px;
+  background-color: #334155;
+  color: #f8fafc;
+}
+
+.git-badge.untracked { background-color: #065f46; color: #a7f3d0; }
+.git-badge.modified { background-color: #92400e; color: #fde68a; }
+.git-badge.deleted { background-color: #991b1b; color: #fecaca; }
+
+.diff-view {
+  background-color: #05080f;
+  border: 1px solid #1f2937;
+  border-radius: 6px;
+  padding: 6px;
+  max-height: 230px;
+  overflow: auto;
+  font-family: Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  margin-bottom: 8px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.diff-line {
+  white-space: pre;
+}
+
+.diff-add { background-color: rgba(22, 163, 74, 0.22); color: #86efac; }
+.diff-del { background-color: rgba(220, 38, 38, 0.22); color: #fca5a5; }
+.diff-hunk { color: #38bdf8; font-weight: 700; }
+
+.diff-file-actions {
+  overflow: hidden;
+}
+
+.diff-file-actions .btn-sub {
+  float: left;
+  width: 48%;
+  margin-right: 4%;
+  margin-bottom: 0;
+}
+
+.diff-file-actions .btn-sub:last-child {
+  margin-right: 0;
+}
+
+.btn-accept {
+  background-color: #065f46;
+  border-color: #10b981;
+  color: #d1fae5;
+}
+
+.commit-row {
+  overflow: hidden;
+}
+
+.commit-input {
+  width: 72%;
+  height: 38px;
+  font-size: 14px;
+}
+
+.btn-commit {
+  width: 25%;
+  height: 38px;
+  font-size: 12px;
+  background-color: #059669;
+}
+
+/* Remote Screen Tab */
+.screen-top-btns {
+  float: right;
+}
+
+.screen-top-btns .btn-mini {
+  margin-left: 6px;
+}
+
+.btn-mini-blue {
+  background-color: #1d4ed8;
+  border-color: #60a5fa;
+  color: #ffffff;
+}
+
+.btn-mini.active {
+  background-color: #065f46;
+  border-color: #10b981;
+  color: #a7f3d0;
+}
+
+.screen-frame {
+  position: relative;
+  background-color: #05080f;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  padding: 4px;
+  margin-bottom: 10px;
+  text-align: center;
+  min-height: 150px;
+  overflow: hidden;
+}
+
+.screen-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.screen-tap-dot {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin-left: -9px;
+  margin-top: -9px;
+  border-radius: 50%;
+  border: 2px solid #fbbf24;
+  background-color: rgba(251, 191, 36, 0.45);
+  pointer-events: none;
+}
+
+.key-grid {
+  overflow: hidden;
+  margin-bottom: 10px;
+  margin-left: -3px;
+  margin-right: -3px;
+}
+
+.key-btn {
+  float: left;
+  width: 23%;
+  margin: 0 1% 6px 1%;
+  height: 36px;
+  border-radius: 7px;
+  border: 1px solid #334155;
+  background-color: #1e293b;
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.key-btn-primary {
+  background-color: #1d4ed8;
+  border-color: #60a5fa;
+  color: #ffffff;
 }

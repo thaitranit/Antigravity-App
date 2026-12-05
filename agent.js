@@ -11,6 +11,7 @@ var sysinfo = require('./lib/sysinfo');
 var httpUtils = require('./lib/http-utils');
 var runner = require('./lib/runner');
 var policy = require('./lib/policy');
+var pcActions = require('./lib/pc-actions');
 
 var VALID_MODES = runner.VALID_MODES;
 
@@ -117,6 +118,7 @@ function createLocalAgent(options) {
   var heartbeatTimer = null;
   var lastStreamDataAt = 0;
   var backoffMs = 500;
+  var handlePcAction = pcActions.createPcActionHandler(function () { return config; }, rootDir);
 
   function applySessionRulesArray(list) {
     var next = Object.create(null);
@@ -165,7 +167,10 @@ function createLocalAgent(options) {
       workspaceId: cmd.workspaceId,
       macroId: cmd.macroId,
       prompt: cmd.prompt,
-      mode: cmd.mode
+      mode: cmd.mode,
+      conversationId: cmd.conversationId,
+      model: cmd.model,
+      effort: cmd.effort
     });
     if (resolved.error) {
       relayHttpRequest(config.relayUrl, config.relaySecret, 'POST', '/api/agent/run-event', {
@@ -189,6 +194,7 @@ function createLocalAgent(options) {
       id: runId,
       label: resolved.label,
       workspaceName: resolved.workspaceName,
+      conversationId: resolved.conversationId || '',
       status: 'running',
       startedAt: Date.now(),
       endedAt: null,
@@ -216,6 +222,7 @@ function createLocalAgent(options) {
           id: runRecord.id,
           label: runRecord.label,
           workspaceName: runRecord.workspaceName,
+          conversationId: runRecord.conversationId || '',
           status: runRecord.status,
           startedAt: runRecord.startedAt,
           endedAt: runRecord.endedAt,
@@ -230,9 +237,18 @@ function createLocalAgent(options) {
       agyExecutable: config.agyExecutable || 'agy',
       promptText: resolved.promptText,
       agyMode: resolved.agyMode,
+      conversationId: resolved.conversationId,
+      model: resolved.model,
+      effort: resolved.effort,
       cwd: resolved.cwd,
       spawnRunner: opts.spawnRunner,
       onLine: sendLine,
+      onMeta: function (meta) {
+        if (meta && meta.conversationId && !runRecord.conversationId) {
+          runRecord.conversationId = meta.conversationId;
+          sendUpdated();
+        }
+      },
       onError: function () {
         state.activeProcs.delete(runId);
         runRecord.status = 'failed';
@@ -313,6 +329,27 @@ function createLocalAgent(options) {
       if (proc) {
         runner.killProcessTree(proc);
       }
+      return;
+    }
+
+    if (eventName === 'rpc_request' && payload.rpcId) {
+      Promise.resolve().then(function () {
+        return handlePcAction(payload.action, payload.params);
+      }).then(function (data) {
+        return relayHttpRequest(config.relayUrl, config.relaySecret, 'POST', '/api/agent/rpc-response', {
+          machineId: config.machineId,
+          rpcId: payload.rpcId,
+          ok: true,
+          data: data
+        }, 10000);
+      }).catch(function (err) {
+        return relayHttpRequest(config.relayUrl, config.relaySecret, 'POST', '/api/agent/rpc-response', {
+          machineId: config.machineId,
+          rpcId: payload.rpcId,
+          ok: false,
+          error: err.message || 'PC action failed'
+        }, 5000);
+      }).catch(function () {});
     }
   }
 

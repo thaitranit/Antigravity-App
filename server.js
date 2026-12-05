@@ -8,6 +8,7 @@ var sysinfo = require('./lib/sysinfo');
 var httpUtils = require('./lib/http-utils');
 var runner = require('./lib/runner');
 var policy = require('./lib/policy');
+var pcActions = require('./lib/pc-actions');
 
 var VALID_MODES = runner.VALID_MODES;
 
@@ -21,6 +22,7 @@ function createDeckServer(options) {
   var publicDir = path.join(rootDir, 'public');
   var configPath = opts.configPath || path.join(rootDir, 'config.json');
   var config = opts.config || httpUtils.loadJsonFile(configPath);
+  var handlePcAction = pcActions.createPcActionHandler(function () { return config; }, rootDir);
 
   var state = {
     mode: VALID_MODES[config.defaultMode] ? config.defaultMode : 'GUARD',
@@ -72,11 +74,12 @@ function createDeckServer(options) {
         id: run.id,
         label: run.label,
         workspaceName: run.workspaceName,
+        conversationId: run.conversationId || '',
         status: run.status,
         startedAt: run.startedAt,
         endedAt: run.endedAt,
         exitCode: run.exitCode,
-        lines: run.lines.slice(-40)
+        lines: run.lines.slice(-80)
       });
     });
     list.sort(function (a, b) { return b.startedAt - a.startedAt; });
@@ -241,6 +244,7 @@ function createDeckServer(options) {
       id: runId,
       label: resolvedInput.label,
       workspaceName: resolvedInput.workspaceName,
+      conversationId: resolvedInput.conversationId || '',
       cwd: resolvedInput.cwd,
       status: 'running',
       startedAt: Date.now(),
@@ -284,9 +288,17 @@ function createDeckServer(options) {
       agyExecutable: config.agyExecutable || 'agy',
       promptText: resolvedInput.promptText,
       agyMode: resolvedInput.agyMode,
+      conversationId: resolvedInput.conversationId,
+      model: resolvedInput.model,
+      effort: resolvedInput.effort,
       cwd: resolvedInput.cwd,
       spawnRunner: opts.spawnRunner,
       onLine: appendLine,
+      onMeta: function (meta) {
+        if (meta && meta.conversationId && !runRecord.conversationId) {
+          runRecord.conversationId = meta.conversationId;
+        }
+      },
       onError: function () {
         state.activeProcs.delete(runId);
         runRecord.status = 'failed';
@@ -483,6 +495,17 @@ function createDeckServer(options) {
       if (cancelMatch && method === 'POST') {
         var ok = cancelRun(cancelMatch[1]);
         httpUtils.sendJson(res, ok ? 200 : 404, { ok: ok });
+        return;
+      }
+
+      if (pathname === '/api/pc/action' && method === 'POST') {
+        httpUtils.readJsonBody(req).then(function (body) {
+          return handlePcAction(body.action, body.params).then(function (data) {
+            httpUtils.sendJson(res, 200, { ok: true, data: data });
+          });
+        }).catch(function (err) {
+          httpUtils.sendJson(res, 400, { error: err.message });
+        });
         return;
       }
 

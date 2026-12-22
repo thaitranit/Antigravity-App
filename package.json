@@ -1,14 +1,11 @@
 {
-  "name": "antigravity-deck",
-  "version": "2.0.0",
-  "description": "24/7 Cloud Relay & Local PC Agent Command/Approval Deck for Antigravity (iPhone 6 iOS 12 PWA)",
-  "main": "relay-server.js",
+  "name": "iphone-stream-deck",
+  "version": "3.0.0",
+  "description": "Lightweight local Stream Deck for iPhone 6 (iOS 12 Safari PWA) to launch Chrome, YouTube, Discord, and custom apps on Windows/Ubuntu",
+  "main": "server.js",
   "scripts": {
-    "start": "node relay-server.js",
-    "start:relay": "node relay-server.js",
-    "start:local": "node server.js",
-    "start:agent": "node agent.js",
-    "test": "node --test tests/deck.test.js tests/relay.test.js"
+    "start": "node server.js",
+    "test": "node --test tests/deck.test.js"
   },
   "engines": {
     "node": ">=18.0.0"

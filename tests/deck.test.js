@@ -6,16 +6,15 @@ var http = require('http');
 var fs = require('fs');
 var path = require('path');
 var EventEmitter = require('events').EventEmitter;
-var childProcess = require('child_process');
 
-var riskLib = require('../lib/risk');
+var launcher = require('../lib/launcher');
 var serverLib = require('../server');
 
 function httpRequestJson(port, method, reqPath, body, headers) {
   return new Promise(function (resolve, reject) {
-    var bodyStr = body ? JSON.stringify(body) : null;
+    var bodyStr = body !== undefined && body !== null ? JSON.stringify(body) : null;
     var reqHeaders = Object.assign({}, headers || {});
-    if (bodyStr) {
+    if (bodyStr !== null) {
       reqHeaders['Content-Type'] = 'application/json';
       reqHeaders['Content-Length'] = Buffer.byteLength(bodyStr);
     }
@@ -36,286 +35,206 @@ function httpRequestJson(port, method, reqPath, body, headers) {
       });
     });
     req.on('error', reject);
-    if (bodyStr) req.write(bodyStr);
+    if (bodyStr !== null) req.write(bodyStr);
     req.end();
   });
 }
 
-function createTestConfig(overrides) {
-  return Object.assign({
-    port: 0,
-    host: '127.0.0.1',
-    pin: '9988',
-    defaultMode: 'GUARD',
-    approvalTimeoutMs: 5000,
-    timeoutFallbackDecision: 'ask',
-    agyExecutable: 'agy',
-    workspaces: [
-      { id: 'ws1', name: 'Test WS', path: path.resolve(__dirname, '..') }
-    ],
-    macros: [
-      { id: 'm1', label: 'Status', sub: 'Check', color: 'blue', type: 'agy', mode: 'plan', prompt: 'Check status' }
-    ]
-  }, overrides || {});
+function createFakeSpawn(calls) {
+  return function (cmd, args, opts) {
+    calls.push({ cmd: cmd, args: args, opts: opts });
+    var proc = new EventEmitter();
+    proc.pid = 4242;
+    proc.unref = function () {};
+    return proc;
+  };
 }
 
-test('risk classifier categorizes HIGH, MEDIUM, and LOW tool calls', function () {
-  var highRm = riskLib.classifyToolCall({
-    toolCall: { name: 'run_command', args: { CommandLine: 'rm -rf ./dist' } }
-  });
-  assert.equal(highRm.risk, 'HIGH');
+test('launcher opens Chrome, YouTube URL, Discord, VS Code, system actions, and folder', async function () {
+  var calls = [];
+  var spawnRunner = createFakeSpawn(calls);
 
-  var highBypass = riskLib.classifyToolCall({
-    toolCall: { name: 'run_command', args: { CommandLine: 'npm test', BypassSandbox: true } }
-  });
-  assert.equal(highBypass.risk, 'HIGH');
-  assert.equal(highBypass.bypassSandbox, true);
+  var rChrome = await launcher.executeButton({ type: 'app', app: 'chrome' }, { spawnRunner: spawnRunner });
+  assert.equal(rChrome.ok, true);
 
-  var medGit = riskLib.classifyToolCall({
-    toolCall: { name: 'run_command', args: { CommandLine: 'git status' } }
-  });
-  assert.equal(medGit.risk, 'MEDIUM');
-  assert.equal(medGit.ruleKey, 'run_command:git');
+  var rYt = await launcher.executeButton({
+    type: 'url',
+    url: 'https://www.youtube.com',
+    browser: 'coccoc'
+  }, { spawnRunner: spawnRunner, skipPostFocus: true });
+  assert.equal(rYt.ok, true);
+  assert.ok(calls[1].args.indexOf('https://www.youtube.com') >= 0);
+  if (launcher.findCocCocExecutable()) {
+    assert.ok(/browser\.exe/i.test(calls[1].cmd));
+    assert.equal(calls[1].opts.windowsHide, false);
+  }
 
-  var lowRead = riskLib.classifyToolCall({
-    toolCall: { name: 'read_file', args: { Path: 'C:/test/a.txt' } }
+  // When an app is already open, focusRunner brings it forward without duplicate spawn
+  var focusCalls = [];
+  var callsBeforeFocus = calls.length;
+  var rFocused = await launcher.executeButton({ type: 'app', app: 'chrome' }, {
+    spawnRunner: spawnRunner,
+    focusRunner: function (names) {
+      focusCalls.push(names);
+      return { focused: true, info: 'FOCUSED:chrome:100' };
+    }
   });
-  assert.equal(lowRead.risk, 'LOW');
+  assert.equal(rFocused.ok, true);
+  assert.equal(rFocused.action, 'focus');
+  assert.deepEqual(focusCalls[0], ['chrome']);
+  assert.equal(calls.length, callsBeforeFocus);
 
-  var highLinuxSsh = riskLib.classifyToolCall({
-    toolCall: { name: 'write_file', args: { Path: '/home/user/.ssh/authorized_keys' } }
+  // When a website tab is already open in Coc Coc, tabFocusRunner switches to it without opening a new tab
+  var focusLib = require('../lib/focus');
+  assert.ok(focusLib.extractTabKeywords('https://www.youtube.com', 'YouTube').indexOf('youtube') >= 0);
+  assert.ok(focusLib.extractTabKeywords('https://mail.google.com', 'Gmail').indexOf('google') < 0);
+
+  var tabCalls = [];
+  var callsBeforeTab = calls.length;
+  var rTabFocused = await launcher.executeButton({
+    type: 'url',
+    label: 'YouTube',
+    url: 'https://www.youtube.com',
+    browser: 'coccoc'
+  }, {
+    spawnRunner: spawnRunner,
+    tabFocusRunner: function (procs, keys) {
+      tabCalls.push({ procs: procs, keys: keys });
+      return { focused: true, info: 'TAB_FOCUSED:YouTube' };
+    }
   });
-  assert.equal(highLinuxSsh.risk, 'HIGH');
+  assert.equal(rTabFocused.ok, true);
+  assert.equal(rTabFocused.action, 'focus_tab');
+  assert.deepEqual(tabCalls[0].procs, ['browser']);
+  assert.ok(tabCalls[0].keys.indexOf('youtube') >= 0);
+  assert.equal(calls.length, callsBeforeTab);
+
+  var rDiscord = await launcher.executeButton({ type: 'app', app: 'discord' }, { spawnRunner: spawnRunner });
+  assert.equal(rDiscord.ok, true);
+
+  var rLock = await launcher.executeButton({ type: 'system', action: 'lock' }, { spawnRunner: spawnRunner });
+  assert.equal(rLock.ok, true);
+  assert.equal(rLock.action, 'system');
+
+  var rShutdown = await launcher.executeButton({ type: 'system', action: 'shutdown_30' }, { spawnRunner: spawnRunner });
+  assert.equal(rShutdown.ok, true);
+
+  var rFolder = await launcher.executeButton({ type: 'folder', targetPageId: 'work' }, { spawnRunner: spawnRunner });
+  assert.equal(rFolder.ok, true);
+  assert.equal(rFolder.action, 'folder');
+  assert.equal(rFolder.targetPageId, 'work');
+
+  await assert.rejects(
+    launcher.executeButton({ type: 'url', url: 'not-a-valid-url' }, { spawnRunner: spawnRunner }),
+    /URL không hợp lệ/
+  );
 });
 
-test('server enforces PIN auth and handles full approval + session rule + kill switch flow', async function () {
+test('server supports multi-page CRUD, folders, button triggers across pages, and optional PIN', async function () {
+  var calls = [];
   var deck = serverLib.createDeckServer({
-    config: createTestConfig(),
+    config: {
+      port: 0,
+      host: '127.0.0.1',
+      title: 'TEST DECK',
+      pin: '1234',
+      pages: [
+        {
+          id: 'home',
+          name: 'Home',
+          buttons: [
+            { id: 'chrome', label: 'Chrome', icon: 'chrome', color: 'blue', type: 'app', app: 'chrome' },
+            { id: 'youtube', label: 'YouTube', icon: 'youtube', color: 'red', type: 'url', url: 'https://www.youtube.com', browser: 'chrome' }
+          ]
+        },
+        {
+          id: 'work',
+          name: 'Work',
+          buttons: [
+            { id: 'github', label: 'GitHub', icon: 'code', color: 'purple', type: 'url', url: 'https://github.com', browser: 'chrome' }
+          ]
+        }
+      ]
+    },
+    persistConfig: false,
+    spawnRunner: createFakeSpawn(calls),
     statsIntervalMs: 60000,
     heartbeatIntervalMs: 60000
   });
 
   await new Promise(function (resolve) { deck.server.listen(0, '127.0.0.1', resolve); });
   var port = deck.server.address().port;
-  var authHeader = { 'x-deck-pin': '9988' };
+  var authHeader = { 'x-deck-pin': '1234' };
 
   try {
-    // 1. Auth checks
     var unauth = await httpRequestJson(port, 'GET', '/api/state', null);
     assert.equal(unauth.status, 401);
 
-    var badPin = await httpRequestJson(port, 'POST', '/api/auth/verify', { pin: '0000' });
-    assert.equal(badPin.status, 401);
-
-    var goodPin = await httpRequestJson(port, 'POST', '/api/auth/verify', { pin: '9988' });
+    var goodPin = await httpRequestJson(port, 'POST', '/api/auth/verify', { pin: '1234' });
     assert.equal(goodPin.status, 200);
     assert.equal(goodPin.json.ok, true);
 
-    // 2. LOW risk auto-allows in GUARD mode
-    var lowHook = await httpRequestJson(port, 'POST', '/api/hook', {
-      hookEventName: 'PreToolUse',
-      toolCall: { name: 'read_file', args: { Path: 'foo.txt' } }
-    });
-    assert.equal(lowHook.status, 200);
-    assert.equal(lowHook.json.decision, 'allow');
-
-    // 3. MEDIUM risk waits for iPhone decision and records session rule
-    var hookPromise = httpRequestJson(port, 'POST', '/api/hook', {
-      hookEventName: 'PreToolUse',
-      cwd: 'C:\\repo',
-      lastUserInput: 'run tests',
-      toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }
-    });
-
-    await new Promise(function (r) { setTimeout(r, 40); });
     var stateRes = await httpRequestJson(port, 'GET', '/api/state', null, authHeader);
     assert.equal(stateRes.status, 200);
-    assert.equal(stateRes.json.pendingApprovals.length, 1);
-    var approvalId = stateRes.json.pendingApprovals[0].id;
-    assert.equal(stateRes.json.pendingApprovals[0].ruleKey, 'run_command:npm');
+    assert.equal(stateRes.json.pages.length, 2);
 
-    var decideRes = await httpRequestJson(port, 'POST', '/api/approvals/' + approvalId + '/decide', {
-      decision: 'allow',
-      allowSession: true
+    // Trigger a button on page 2 ("work")
+    var trigWork = await httpRequestJson(port, 'POST', '/api/trigger/github', {}, authHeader);
+    assert.equal(trigWork.status, 200);
+    assert.equal(trigWork.json.ok, true);
+    assert.equal(calls.length, 1);
+
+    // Create a 3rd page
+    var addPageRes = await httpRequestJson(port, 'POST', '/api/pages', { name: 'Media' }, authHeader);
+    assert.equal(addPageRes.status, 200);
+    assert.equal(addPageRes.json.pages.length, 3);
+    var mediaPageId = addPageRes.json.page.id;
+
+    // Add a folder button on Home pointing to Media
+    var addFolderRes = await httpRequestJson(port, 'POST', '/api/buttons', {
+      pageId: 'home',
+      label: 'Media',
+      type: 'folder',
+      targetPageId: mediaPageId,
+      icon: 'folder',
+      color: 'amber'
     }, authHeader);
-    assert.equal(decideRes.status, 200);
+    assert.equal(addFolderRes.status, 200);
+    assert.equal(addFolderRes.json.buttons.length, 3);
+    var folderBtnId = addFolderRes.json.button.id;
 
-    var hookOutcome = await hookPromise;
-    assert.equal(hookOutcome.status, 200);
-    assert.equal(hookOutcome.json.decision, 'allow');
+    // Delete the folder button
+    var delBtnRes = await httpRequestJson(port, 'DELETE', '/api/buttons/' + encodeURIComponent(folderBtnId), null, authHeader);
+    assert.equal(delBtnRes.status, 200);
+    assert.equal(delBtnRes.json.buttons.length, 2);
 
-    // 4. Subsequent npm command uses session rule automatically
-    var secondNpm = await httpRequestJson(port, 'POST', '/api/hook', {
-      hookEventName: 'PreToolUse',
-      toolCall: { name: 'run_command', args: { CommandLine: 'npm run lint' } }
-    });
-    assert.equal(secondNpm.json.decision, 'allow');
-
-    // 5. Clear session rules
-    var clearRes = await httpRequestJson(port, 'POST', '/api/rules/clear', {}, authHeader);
-    assert.equal(clearRes.status, 200);
-    assert.deepEqual(clearRes.json.sessionAllowRules, []);
-
-    // 6. Kill Switch (LOCKED) denies pending and new PreToolUse immediately
-    var pendingPromise = httpRequestJson(port, 'POST', '/api/hook', {
-      hookEventName: 'PreToolUse',
-      toolCall: { name: 'write_file', args: { Path: 'C:\\repo\\a.txt' } }
-    });
-    await new Promise(function (r) { setTimeout(r, 40); });
-
-    var lockRes = await httpRequestJson(port, 'POST', '/api/mode', { mode: 'LOCKED' }, authHeader);
-    assert.equal(lockRes.status, 200);
-    assert.equal(lockRes.json.mode, 'LOCKED');
-
-    var pendingOutcome = await pendingPromise;
-    assert.equal(pendingOutcome.json.decision, 'deny');
-
-    var blockedRes = await httpRequestJson(port, 'POST', '/api/hook', {
-      hookEventName: 'PreToolUse',
-      toolCall: { name: 'run_command', args: { CommandLine: 'echo hi' } }
-    });
-    assert.equal(blockedRes.json.decision, 'deny');
+    // Delete the Media page
+    var delPageRes = await httpRequestJson(port, 'DELETE', '/api/pages/' + encodeURIComponent(mediaPageId), null, authHeader);
+    assert.equal(delPageRes.status, 200);
+    assert.equal(delPageRes.json.pages.length, 2);
   } finally {
     await deck.close();
   }
 });
 
-test('approval timeout falls back safely to ask decision', async function () {
+test('normalizePages migrates legacy flat buttons config cleanly', function () {
+  var legacy = {
+    buttons: [{ id: 'chrome', label: 'Chrome', type: 'app', app: 'chrome' }]
+  };
+  var pages = serverLib.normalizePages(legacy);
+  assert.equal(pages.length, 1);
+  assert.equal(pages[0].id, 'home');
+  assert.equal(pages[0].buttons.length, 1);
+});
+
+test('static assets serve cleanly and public/app.js stays iOS 12 ES5-compatible', async function () {
   var deck = serverLib.createDeckServer({
-    config: createTestConfig({ approvalTimeoutMs: 80, timeoutFallbackDecision: 'ask' }),
+    config: { port: 0, host: '127.0.0.1', pin: '', pages: [{ id: 'home', name: 'Home', buttons: [] }] },
+    persistConfig: false,
     statsIntervalMs: 60000,
     heartbeatIntervalMs: 60000
   });
-  await new Promise(function (resolve) { deck.server.listen(0, '127.0.0.1', resolve); });
-  var port = deck.server.address().port;
 
-  try {
-    var hookRes = await httpRequestJson(port, 'POST', '/api/hook', {
-      hookEventName: 'PreToolUse',
-      toolCall: { name: 'run_command', args: { CommandLine: 'echo slow' } }
-    });
-    assert.equal(hookRes.status, 200);
-    assert.equal(hookRes.json.decision, 'ask');
-  } finally {
-    await deck.close();
-  }
-});
-
-test('deck_hook.js handles live decision and offline fail-safe fast', async function () {
-  var hookScript = path.resolve(__dirname, '..', 'plugin', 'antigravity-deck-plugin', 'hooks', 'deck_hook.js');
-
-  // 1. Offline fail-safe test
-  var offlineStart = Date.now();
-  var offlineOut = await new Promise(function (resolve, reject) {
-    var child = childProcess.spawn(process.execPath, [hookScript], {
-      env: Object.assign({}, process.env, {
-        ANTIGRAVITY_DECK_URL: 'http://127.0.0.1:59997/api/hook',
-        ANTIGRAVITY_DECK_CONNECT_MS: '400'
-      }),
-      stdio: ['pipe', 'pipe', 'pipe']
-    });
-    var stdout = '';
-    child.stdout.on('data', function (d) { stdout += d.toString('utf8'); });
-    child.on('error', reject);
-    child.on('close', function (code) { resolve({ code: code, stdout: stdout }); });
-    child.stdin.end(JSON.stringify({
-      hookEventName: 'PreToolUse',
-      toolCall: { name: 'run_command', args: { CommandLine: 'git status' } }
-    }));
-  });
-  var elapsed = Date.now() - offlineStart;
-  assert.equal(offlineOut.code, 0);
-  assert.ok(elapsed < 2000, 'Offline fallback took too long: ' + elapsed + 'ms');
-  assert.equal(JSON.parse(offlineOut.stdout).decision, 'ask');
-
-  // 2. Live decision via spawned hook script
-  var deck = serverLib.createDeckServer({
-    config: createTestConfig(),
-    statsIntervalMs: 60000,
-    heartbeatIntervalMs: 60000
-  });
-  await new Promise(function (resolve) { deck.server.listen(0, '127.0.0.1', resolve); });
-  var port = deck.server.address().port;
-
-  try {
-    var hookPromise = new Promise(function (resolve, reject) {
-      var child = childProcess.spawn(process.execPath, [hookScript], {
-        env: Object.assign({}, process.env, {
-          ANTIGRAVITY_DECK_URL: 'http://127.0.0.1:' + port + '/api/hook'
-        }),
-        stdio: ['pipe', 'pipe', 'pipe']
-      });
-      var stdout = '';
-      child.stdout.on('data', function (d) { stdout += d.toString('utf8'); });
-      child.on('error', reject);
-      child.on('close', function (code) { resolve({ code: code, stdout: stdout }); });
-      child.stdin.end(JSON.stringify({
-        hookEventName: 'PreToolUse',
-        toolCall: { name: 'run_command', args: { CommandLine: 'git diff' } }
-      }));
-    });
-
-    await new Promise(function (r) { setTimeout(r, 60); });
-    var stateRes = await httpRequestJson(port, 'GET', '/api/state', null, { 'x-deck-pin': '9988' });
-    assert.equal(stateRes.json.pendingApprovals.length, 1);
-    var id = stateRes.json.pendingApprovals[0].id;
-
-    await httpRequestJson(port, 'POST', '/api/approvals/' + id + '/decide', {
-      decision: 'deny',
-      reason: 'Blocked in E2E test'
-    }, { 'x-deck-pin': '9988' });
-
-    var hookDone = await hookPromise;
-    assert.equal(hookDone.code, 0);
-    var parsed = JSON.parse(hookDone.stdout);
-    assert.equal(parsed.decision, 'deny');
-    assert.equal(parsed.reason, 'Blocked in E2E test');
-  } finally {
-    await deck.close();
-  }
-});
-
-test('macro runner streams NDJSON output and updates run status', async function () {
-  var fakeProc = new EventEmitter();
-  fakeProc.stdout = new EventEmitter();
-  fakeProc.stderr = new EventEmitter();
-  fakeProc.pid = 999999;
-
-  var deck = serverLib.createDeckServer({
-    config: createTestConfig(),
-    statsIntervalMs: 60000,
-    heartbeatIntervalMs: 60000,
-    spawnRunner: function () { return fakeProc; }
-  });
-  await new Promise(function (resolve) { deck.server.listen(0, '127.0.0.1', resolve); });
-  var port = deck.server.address().port;
-
-  try {
-    var runRes = await httpRequestJson(port, 'POST', '/api/run', {
-      macroId: 'm1',
-      workspaceId: 'ws1'
-    }, { 'x-deck-pin': '9988' });
-    assert.equal(runRes.status, 200);
-    assert.equal(runRes.json.run.status, 'running');
-
-    fakeProc.stdout.emit('data', Buffer.from('{"text":"Working on workspace..."}\n'));
-    fakeProc.emit('close', 0);
-
-    var stateRes = await httpRequestJson(port, 'GET', '/api/state', null, { 'x-deck-pin': '9988' });
-    var latestRun = stateRes.json.runs[0];
-    assert.equal(latestRun.status, 'completed');
-    assert.ok(latestRun.lines.some(function (l) { return l.indexOf('Working on workspace...') >= 0; }));
-  } finally {
-    await deck.close();
-  }
-});
-
-test('static assets serve cleanly and app.js remains iOS 12 ES5-compatible', async function () {
-  var deck = serverLib.createDeckServer({
-    config: createTestConfig(),
-    statsIntervalMs: 60000,
-    heartbeatIntervalMs: 60000
-  });
   await new Promise(function (resolve) { deck.server.listen(0, '127.0.0.1', resolve); });
   var port = deck.server.address().port;
 
@@ -333,115 +252,5 @@ test('static assets serve cleanly and app.js remains iOS 12 ES5-compatible', asy
   var forbidden = [/\bconst\s+/, /\blet\s+/, /=>/, /\?\./, /\?\?/, /`/, /\bclass\s+/];
   for (var j = 0; j < forbidden.length; j++) {
     assert.equal(forbidden[j].test(appJs), false, 'Found non-ES5 pattern in public/app.js: ' + forbidden[j]);
-  }
-});
-
-test('runner formats agy stream-json step updates cleanly and maps auto mode to skip-permissions', function () {
-  var runner = require('../lib/runner');
-  assert.deepEqual(
-    runner.buildAgyArgs({ promptText: 'hi', agyMode: 'auto' }),
-    ['-p', 'hi', '--output-format', 'stream-json', '--dangerously-skip-permissions']
-  );
-  assert.deepEqual(
-    runner.buildAgyArgs({ promptText: 'hi', agyMode: 'plan' }),
-    ['-p', 'hi', '--output-format', 'stream-json', '--mode', 'plan']
-  );
-
-  var out = [];
-  var fmt = runner.createAgyStreamFormatter(function (line) { out.push(line); });
-  fmt.pushLine(JSON.stringify({ event: 'init', init: { cwd: 'C:\\repo' } }));
-  fmt.pushLine(JSON.stringify({ event: 'step_update', step_update: { step_index: 0, state: 'DONE', step_type: 'user_input' } }));
-  fmt.pushLine(JSON.stringify({ event: 'step_update', step_update: { step_index: 1, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Hello ' } }));
-  fmt.pushLine(JSON.stringify({ event: 'step_update', step_update: { step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: 'world!\n' } }));
-  fmt.pushLine(JSON.stringify({ event: 'step_update', step_update: { step_index: 2, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', tool_info: { parameters: { CommandLine: 'git status' } } } }));
-  fmt.pushLine(JSON.stringify({ event: 'result', result: { status: 'SUCCESS', response: 'Hello world!\n', duration_seconds: 1.5, denied_actions: [] } }));
-  fmt.flush();
-
-  assert.equal(out[0], '[ready] C:\\repo');
-  assert.equal(out[1], 'Hello world!');
-  assert.equal(out[2], '[tool: run_command] git status');
-  assert.equal(out[3], '[done] SUCCESS (1.5s)');
-});
-
-test('runner parses conversations, models, and captures conversationId metadata', function () {
-  var runner = require('../lib/runner');
-  assert.deepEqual(
-    runner.buildAgyArgs({
-      promptText: 'next',
-      agyMode: 'auto',
-      conversationId: 'conv-123',
-      model: 'gemini-4-neon-high',
-      effort: 'high'
-    }),
-    [
-      '-p', 'next', '--output-format', 'stream-json',
-      '--dangerously-skip-permissions',
-      '--conversation', 'conv-123',
-      '--model', 'gemini-4-neon-high',
-      '--effort', 'high'
-    ]
-  );
-
-  var convOut = [
-    'Saved conversations: 2',
-    'ID                                    SIZE      MODIFIED          STATUS  TITLE',
-    '899ac129-2244-4d8a-8998-ab289f08f0f2  2.7 MB    2026-11-29 21:48  idle    First Chat',
-    '29130c98-5dd0-4689-a81e-76e4da7011e7  2.5 MB    2026-12-05 23:36  idle    Second Chat'
-  ].join('\n');
-  var convs = runner.parseConversationsOutput(convOut);
-  assert.equal(convs.length, 2);
-  assert.equal(convs[0].id, '29130c98-5dd0-4689-a81e-76e4da7011e7');
-  assert.equal(convs[0].title, 'Second Chat');
-
-  var models = runner.parseModelsOutput('Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\n');
-  assert.equal(models.length, 1);
-  assert.equal(models[0].id, 'gemini-4-neon-high');
-
-  var metaSeen = null;
-  var fmt = runner.createAgyStreamFormatter(function () {}, function (meta) { metaSeen = meta; });
-  fmt.pushLine(JSON.stringify({ event: 'init', conversation_id: 'uuid-abc', init: { cwd: '.' } }));
-  assert.equal(metaSeen.conversationId, 'uuid-abc');
-});
-
-test('git-tools inspects diffs, accepts/commits, rejects changes, and blocks path traversal', async function () {
-  var os = require('os');
-  var gitTools = require('../lib/git-tools');
-  var tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-git-test-'));
-
-  try {
-    childProcess.execFileSync('git', ['init'], { cwd: tmpDir, windowsHide: true });
-    childProcess.execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: tmpDir, windowsHide: true });
-    childProcess.execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: tmpDir, windowsHide: true });
-    childProcess.execFileSync('git', ['config', 'user.name', 'Test'], { cwd: tmpDir, windowsHide: true });
-
-    fs.writeFileSync(path.join(tmpDir, 'a.txt'), 'line1\n', 'utf8');
-    childProcess.execFileSync('git', ['add', 'a.txt'], { cwd: tmpDir, windowsHide: true });
-    childProcess.execFileSync('git', ['commit', '-m', 'init'], { cwd: tmpDir, windowsHide: true });
-
-    // Modify tracked file and add untracked file
-    fs.writeFileSync(path.join(tmpDir, 'a.txt'), 'line1\nline2\n', 'utf8');
-    fs.writeFileSync(path.join(tmpDir, 'b.txt'), 'hello\n', 'utf8');
-
-    var summary = await gitTools.getGitSummary(tmpDir);
-    assert.equal(summary.isGit, true);
-    assert.equal(summary.files.length, 2);
-
-    var diffA = await gitTools.getFileDiff(tmpDir, 'a.txt');
-    assert.ok(diffA.diff.indexOf('+line2') >= 0);
-
-    var diffB = await gitTools.getFileDiff(tmpDir, 'b.txt');
-    assert.equal(diffB.untracked, true);
-    assert.ok(diffB.diff.indexOf('+hello') >= 0);
-
-    await assert.rejects(gitTools.getFileDiff(tmpDir, '../outside.txt'), /escapes workspace root/);
-
-    await gitTools.rejectChanges(tmpDir, { filePath: 'a.txt' });
-    assert.equal(fs.readFileSync(path.join(tmpDir, 'a.txt'), 'utf8'), 'line1\n');
-
-    await gitTools.acceptChanges(tmpDir, { filePath: 'b.txt', commitMessage: 'add b' });
-    var cleanSummary = await gitTools.getGitSummary(tmpDir);
-    assert.equal(cleanSummary.files.length, 0);
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

@@ -1,19 +1,116 @@
 'use strict';
 
 var http = require('http');
+var fs = require('fs');
 var path = require('path');
 
-var riskLib = require('./lib/risk');
 var sysinfo = require('./lib/sysinfo');
 var httpUtils = require('./lib/http-utils');
-var runner = require('./lib/runner');
-var policy = require('./lib/policy');
-var pcActions = require('./lib/pc-actions');
+var launcher = require('./lib/launcher');
 
-var VALID_MODES = runner.VALID_MODES;
+var VALID_TYPES = { url: true, app: true, cmd: true, system: true, folder: true };
+var VALID_COLORS = { blue: true, red: true, indigo: true, green: true, amber: true, purple: true, cyan: true, rose: true };
+var VALID_ICONS = {
+  chrome: true, coccoc: true, youtube: true, discord: true, globe: true, app: true,
+  music: true, code: true, terminal: true, chat: true, play: true,
+  folder: true, lock: true, clock: true, power: true
+};
+var VALID_SYSTEM_ACTIONS = { lock: true, shutdown_30: true, shutdown_60: true, shutdown_cancel: true };
+
+function normalizePages(config) {
+  if (!config || typeof config !== 'object') return [];
+  if (Array.isArray(config.pages) && config.pages.length > 0) {
+    for (var i = 0; i < config.pages.length; i++) {
+      if (!config.pages[i].id) config.pages[i].id = httpUtils.createId('page');
+      if (!config.pages[i].name) config.pages[i].name = 'Trang ' + String(i + 1);
+      if (!Array.isArray(config.pages[i].buttons)) config.pages[i].buttons = [];
+    }
+    return config.pages;
+  }
+  var legacyButtons = Array.isArray(config.buttons) ? config.buttons : [];
+  config.pages = [{ id: 'home', name: 'Home', buttons: legacyButtons }];
+  delete config.buttons;
+  return config.pages;
+}
+
+function sanitizeButtonInput(body) {
+  var label = String((body && body.label) || '').trim();
+  if (!label) {
+    return { error: 'Tên nút không được để trống' };
+  }
+  var type = String((body && body.type) || 'url').toLowerCase().trim();
+  if (!VALID_TYPES[type]) {
+    return { error: 'Loại nút không hợp lệ (hỗ trợ url, app, cmd, system, folder)' };
+  }
+
+  var defaultIcon = type === 'url' ? 'globe' : (type === 'folder' ? 'folder' : (type === 'system' ? 'power' : 'app'));
+  var color = VALID_COLORS[body.color] ? body.color : (type === 'folder' ? 'amber' : 'blue');
+  var icon = VALID_ICONS[body.icon] ? body.icon : defaultIcon;
+  var sub = String(body.sub || '').trim().slice(0, 40);
+
+  var btn = {
+    id: body.id ? String(body.id).trim() : httpUtils.createId('btn'),
+    label: label.slice(0, 28),
+    sub: sub,
+    icon: icon,
+    color: color,
+    type: type
+  };
+
+  if (type === 'url') {
+    var url = String(body.url || body.target || '').trim();
+    if (!/^https?:\/\//i.test(url) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) {
+      return { error: 'URL phải bắt đầu bằng https:// hoặc http://' };
+    }
+    btn.url = url;
+    btn.browser = String(body.browser || 'chrome').trim();
+    if (!btn.sub) {
+      try {
+        btn.sub = new URL(url).hostname.replace(/^www\./i, '');
+      } catch (e) {
+        btn.sub = 'Website';
+      }
+    }
+  } else if (type === 'app') {
+    var appPreset = String(body.app || '').toLowerCase().trim();
+    var targetPath = String(body.target || '').trim();
+    if (!appPreset && !targetPath) {
+      return { error: 'Cần chọn ứng dụng hoặc nhập đường dẫn .exe' };
+    }
+    if (appPreset) btn.app = appPreset;
+    if (targetPath) btn.target = targetPath;
+    if (Array.isArray(body.args) && body.args.length) {
+      btn.args = body.args.map(String);
+    }
+    if (!btn.sub) btn.sub = 'Ứng dụng';
+  } else if (type === 'cmd') {
+    var command = String(body.command || body.target || '').trim();
+    if (!command) {
+      return { error: 'Lệnh không được để trống' };
+    }
+    btn.command = command;
+    if (!btn.sub) btn.sub = 'Lệnh nhanh';
+  } else if (type === 'system') {
+    var action = String(body.action || body.target || '').toLowerCase().trim();
+    if (!VALID_SYSTEM_ACTIONS[action]) {
+      return { error: 'Lệnh hệ thống không hợp lệ' };
+    }
+    btn.action = action;
+    if (!btn.sub) btn.sub = 'Hệ thống';
+  } else if (type === 'folder') {
+    var targetPageId = String(body.targetPageId || body.target || '').trim();
+    if (!targetPageId) {
+      return { error: 'Cần chọn trang đích cho thư mục' };
+    }
+    btn.targetPageId = targetPageId;
+    if (!btn.sub) btn.sub = 'Mở thư mục';
+  }
+
+  return { button: btn };
+}
 
 /**
- * Creates a configured standalone Antigravity Deck HTTP/SSE server instance.
+ * Creates a lightweight multi-page Stream Deck HTTP/SSE server for iPhone 6 + PC.
  * @param {object} [options]
  */
 function createDeckServer(options) {
@@ -21,31 +118,23 @@ function createDeckServer(options) {
   var rootDir = opts.rootDir || __dirname;
   var publicDir = path.join(rootDir, 'public');
   var configPath = opts.configPath || path.join(rootDir, 'config.json');
+  var persistConfig = opts.persistConfig !== undefined ? Boolean(opts.persistConfig) : !opts.config;
   var config = opts.config || httpUtils.loadJsonFile(configPath);
-  var handlePcAction = pcActions.createPcActionHandler(function () { return config; }, rootDir);
+  normalizePages(config);
 
   var state = {
-    mode: VALID_MODES[config.defaultMode] ? config.defaultMode : 'GUARD',
-    pendingApprovals: new Map(),
-    sessionAllowRules: Object.create(null),
-    activityFeed: [],
-    runs: new Map(),
     sseClients: new Set(),
-    activeProcs: new Map(),
-    latestStats: sysinfo.getSystemStats()
+    latestStats: sysinfo.getSystemStats(),
+    history: []
   };
 
-  function pushActivity(entry) {
-    var item = Object.assign({
-      id: httpUtils.createId('evt'),
-      ts: Date.now()
-    }, entry);
-    state.activityFeed.unshift(item);
-    if (state.activityFeed.length > 80) {
-      state.activityFeed.length = 80;
+  function saveConfig() {
+    if (!persistConfig) return;
+    try {
+      fs.writeFileSync(configPath, JSON.stringify(config, null, 2) + '\n', 'utf8');
+    } catch (e) {
+      // Ignore write failures
     }
-    broadcast('activity', item);
-    return item;
   }
 
   function broadcast(eventName, payload) {
@@ -59,85 +148,43 @@ function createDeckServer(options) {
     });
   }
 
-  function serializePending() {
-    var list = [];
-    state.pendingApprovals.forEach(function (item) {
-      list.push(item.publicView);
-    });
-    return list;
+  function countAllButtons() {
+    var total = 0;
+    for (var i = 0; i < config.pages.length; i++) {
+      total += (config.pages[i].buttons || []).length;
+    }
+    return total;
   }
 
-  function serializeRuns() {
-    var list = [];
-    state.runs.forEach(function (run) {
-      list.push({
-        id: run.id,
-        label: run.label,
-        workspaceName: run.workspaceName,
-        conversationId: run.conversationId || '',
-        status: run.status,
-        startedAt: run.startedAt,
-        endedAt: run.endedAt,
-        exitCode: run.exitCode,
-        lines: run.lines.slice(-80)
-      });
-    });
-    list.sort(function (a, b) { return b.startedAt - a.startedAt; });
-    return list.slice(0, 12);
+  function findPageById(pageId) {
+    for (var i = 0; i < config.pages.length; i++) {
+      if (config.pages[i].id === pageId) return config.pages[i];
+    }
+    return null;
+  }
+
+  function findButtonById(buttonId) {
+    for (var i = 0; i < config.pages.length; i++) {
+      var list = config.pages[i].buttons || [];
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].id === buttonId) {
+          return { page: config.pages[i], button: list[j], index: j };
+        }
+      }
+    }
+    return null;
   }
 
   function getSnapshot() {
+    var firstPageButtons = config.pages.length ? config.pages[0].buttons : [];
     return {
-      mode: state.mode,
-      pendingApprovals: serializePending(),
-      sessionAllowRules: Object.keys(state.sessionAllowRules),
-      activityFeed: state.activityFeed.slice(0, 40),
-      runs: serializeRuns(),
+      title: config.title || 'STREAM DECK',
+      pages: config.pages,
+      buttons: firstPageButtons,
       stats: state.latestStats,
-      workspaces: config.workspaces || [],
-      macros: config.macros || [],
+      history: state.history.slice(0, 10),
       pinRequired: Boolean(config.pin)
     };
-  }
-
-  function resolveApproval(id, resolution) {
-    var entry = state.pendingApprovals.get(id);
-    if (!entry) return false;
-    state.pendingApprovals.delete(id);
-    if (entry.timer) clearTimeout(entry.timer);
-
-    if (resolution.allowSession && resolution.decision === 'allow' && entry.publicView.risk !== 'HIGH') {
-      state.sessionAllowRules[entry.publicView.ruleKey] = true;
-    }
-
-    pushActivity({
-      kind: 'decision',
-      decision: resolution.decision,
-      title: entry.publicView.title,
-      detail: entry.publicView.detail,
-      risk: entry.publicView.risk,
-      reason: resolution.reason || ''
-    });
-
-    broadcast('approval_resolved', {
-      id: id,
-      decision: resolution.decision,
-      reason: resolution.reason || '',
-      sessionAllowRules: Object.keys(state.sessionAllowRules)
-    });
-
-    entry.resolve({
-      decision: resolution.decision,
-      reason: resolution.reason || ''
-    });
-    return true;
-  }
-
-  function resolveAllPending(decision, reason) {
-    var ids = Array.from(state.pendingApprovals.keys());
-    for (var i = 0; i < ids.length; i++) {
-      resolveApproval(ids[i], { decision: decision, reason: reason });
-    }
   }
 
   function isPinValid(req, parsedUrl) {
@@ -148,230 +195,19 @@ function createDeckServer(options) {
     return candidate === String(config.pin);
   }
 
-  function handleHookRequest(req, res) {
-    if (!opts.allowNonLoopbackHooks && !httpUtils.isLoopbackAddress(req.socket.remoteAddress)) {
-      httpUtils.sendJson(res, 403, { error: 'Hook endpoint accepts loopback requests only' });
-      return;
-    }
-
-    httpUtils.readJsonBody(req).then(function (payload) {
-      var eventName = String(payload.hookEventName || 'PreToolUse');
-
-      if (eventName !== 'PreToolUse') {
-        pushActivity(policy.summarizeLifecycleEvent(payload));
-        httpUtils.sendJson(res, 200, {});
-        return;
-      }
-
-      var classified = riskLib.classifyToolCall(payload);
-      var immediate = policy.evaluateImmediatePolicy(state.mode, state.sessionAllowRules, classified);
-      if (immediate) {
-        pushActivity({
-          kind: 'decision',
-          decision: immediate.decision,
-          title: classified.title,
-          detail: classified.detail,
-          risk: classified.risk,
-          reason: immediate.activityReason
-        });
-        var hookOut = { decision: immediate.decision };
-        if (immediate.reason) hookOut.reason = immediate.reason;
-        httpUtils.sendJson(res, 200, hookOut);
-        return;
-      }
-
-      var approvalId = httpUtils.createId('apr');
-      var timeoutMs = Number(config.approvalTimeoutMs) || 110000;
-      var now = Date.now();
-      var publicView = {
-        id: approvalId,
-        createdAt: now,
-        expiresAt: now + timeoutMs,
-        timeoutMs: timeoutMs,
-        toolName: classified.toolName,
-        risk: classified.risk,
-        title: classified.title,
-        detail: classified.detail,
-        ruleKey: classified.ruleKey,
-        bypassSandbox: classified.bypassSandbox,
-        cwd: String(payload.cwd || ''),
-        lastUserInput: String(payload.lastUserInput || '').slice(0, 140),
-        conversationId: String(payload.conversationId || '')
-      };
-
-      var resolved = false;
-      var entry = {
-        publicView: publicView,
-        timer: null,
-        resolve: function (result) {
-          if (resolved) return;
-          resolved = true;
-          if (!res.writableEnded) {
-            httpUtils.sendJson(res, 200, result);
-          }
-        }
-      };
-
-      entry.timer = setTimeout(function () {
-        resolveApproval(approvalId, {
-          decision: config.timeoutFallbackDecision || 'ask',
-          reason: 'iPhone Deck approval timed out; falling back to local prompt.'
-        });
-      }, timeoutMs);
-
-      req.on('close', function () {
-        if (!resolved && state.pendingApprovals.has(approvalId)) {
-          state.pendingApprovals.delete(approvalId);
-          clearTimeout(entry.timer);
-          resolved = true;
-          broadcast('approval_resolved', { id: approvalId, decision: 'cancelled' });
-        }
-      });
-
-      state.pendingApprovals.set(approvalId, entry);
-      broadcast('approval_requested', publicView);
-    }).catch(function (err) {
-      httpUtils.sendJson(res, 400, { error: err.message });
-    });
-  }
-
-  function startAgyRun(body) {
-    var resolvedInput = runner.resolveRunInput(config, rootDir, body);
-    if (resolvedInput.error) return resolvedInput;
-
-    var runId = httpUtils.createId('run');
-    var runRecord = {
-      id: runId,
-      label: resolvedInput.label,
-      workspaceName: resolvedInput.workspaceName,
-      conversationId: resolvedInput.conversationId || '',
-      cwd: resolvedInput.cwd,
-      status: 'running',
-      startedAt: Date.now(),
-      endedAt: null,
-      exitCode: null,
-      lines: ['> [' + resolvedInput.workspaceName + '] (' + resolvedInput.agyMode + ') ' + resolvedInput.promptText]
-    };
-    state.runs.set(runId, runRecord);
-    if (state.runs.size > 20) {
-      var oldestKey = state.runs.keys().next().value;
-      if (oldestKey && !state.activeProcs.has(oldestKey)) {
-        state.runs.delete(oldestKey);
-      }
-    }
-
-    pushActivity({
-      kind: 'run_started',
-      title: 'Run: ' + resolvedInput.label,
-      detail: resolvedInput.workspaceName + ' • ' + resolvedInput.agyMode,
-      risk: 'LOW'
-    });
-    broadcast('run_updated', {
-      id: runRecord.id,
-      label: runRecord.label,
-      workspaceName: runRecord.workspaceName,
-      status: runRecord.status,
-      startedAt: runRecord.startedAt,
-      lines: runRecord.lines.slice(-40)
-    });
-
-    function appendLine(text) {
-      if (!text) return;
-      runRecord.lines.push(text);
-      if (runRecord.lines.length > 150) {
-        runRecord.lines = runRecord.lines.slice(-150);
-      }
-      broadcast('run_line', { id: runId, line: text });
-    }
-
-    var proc = runner.spawnAgyProcess({
-      agyExecutable: config.agyExecutable || 'agy',
-      promptText: resolvedInput.promptText,
-      agyMode: resolvedInput.agyMode,
-      conversationId: resolvedInput.conversationId,
-      model: resolvedInput.model,
-      effort: resolvedInput.effort,
-      cwd: resolvedInput.cwd,
-      spawnRunner: opts.spawnRunner,
-      onLine: appendLine,
-      onMeta: function (meta) {
-        if (meta && meta.conversationId && !runRecord.conversationId) {
-          runRecord.conversationId = meta.conversationId;
-        }
-      },
-      onError: function () {
-        state.activeProcs.delete(runId);
-        runRecord.status = 'failed';
-        runRecord.endedAt = Date.now();
-        broadcast('run_updated', {
-          id: runRecord.id,
-          label: runRecord.label,
-          workspaceName: runRecord.workspaceName,
-          status: runRecord.status,
-          startedAt: runRecord.startedAt,
-          endedAt: runRecord.endedAt,
-          exitCode: runRecord.exitCode,
-          lines: runRecord.lines.slice(-40)
-        });
-      },
-      onClose: function (code) {
-        state.activeProcs.delete(runId);
-        if (runRecord.status === 'running') {
-          runRecord.status = code === 0 ? 'completed' : 'failed';
-        }
-        runRecord.exitCode = code;
-        runRecord.endedAt = Date.now();
-        pushActivity({
-          kind: 'run_finished',
-          title: (runRecord.status === 'completed' ? 'Done: ' : 'Ended: ') + runRecord.label,
-          detail: 'exit=' + String(code),
-          risk: code === 0 ? 'LOW' : 'MEDIUM'
-        });
-        broadcast('run_updated', {
-          id: runRecord.id,
-          label: runRecord.label,
-          workspaceName: runRecord.workspaceName,
-          status: runRecord.status,
-          startedAt: runRecord.startedAt,
-          endedAt: runRecord.endedAt,
-          exitCode: runRecord.exitCode,
-          lines: runRecord.lines.slice(-40)
-        });
-      }
-    });
-
-    if (!proc) {
-      runRecord.status = 'failed';
-      runRecord.endedAt = Date.now();
-      broadcast('run_updated', runRecord);
-      return { run: runRecord };
-    }
-
-    state.activeProcs.set(runId, proc);
-    return { run: runRecord };
-  }
-
-  function cancelRun(runId) {
-    var proc = state.activeProcs.get(runId);
-    var runRecord = state.runs.get(runId);
-    if (!runRecord) return false;
-    runRecord.status = 'cancelled';
-    runner.killProcessTree(proc);
-    return true;
-  }
-
   var server = http.createServer(function (req, res) {
     var parsedUrl = new URL(req.url || '/', 'http://127.0.0.1');
     var pathname = parsedUrl.pathname || '/';
     var method = (req.method || 'GET').toUpperCase();
 
     if (pathname === '/api/health' && method === 'GET') {
-      httpUtils.sendJson(res, 200, { ok: true, mode: state.mode, pinRequired: Boolean(config.pin) });
-      return;
-    }
-
-    if (pathname === '/api/hook' && method === 'POST') {
-      handleHookRequest(req, res);
+      httpUtils.sendJson(res, 200, {
+        ok: true,
+        title: config.title || 'STREAM DECK',
+        pagesCount: config.pages.length,
+        buttonsCount: countAllButtons(),
+        pinRequired: Boolean(config.pin)
+      });
       return;
     }
 
@@ -412,99 +248,140 @@ function createDeckServer(options) {
         return;
       }
 
-      if (pathname === '/api/mode' && method === 'POST') {
+      var triggerMatch = pathname.match(/^\/api\/trigger\/([^/]+)$/);
+      if (triggerMatch && method === 'POST') {
+        var buttonId = decodeURIComponent(triggerMatch[1]);
+        var found = findButtonById(buttonId);
+        if (!found) {
+          httpUtils.sendJson(res, 404, { error: 'Không tìm thấy nút: ' + buttonId });
+          return;
+        }
+        var button = found.button;
+        launcher.executeButton(button, { spawnRunner: opts.spawnRunner }).then(function (result) {
+          var entry = {
+            id: button.id,
+            label: button.label,
+            pageId: found.page.id,
+            ts: Date.now(),
+            ok: true
+          };
+          state.history.unshift(entry);
+          if (state.history.length > 20) state.history.length = 20;
+          broadcast('triggered', entry);
+          httpUtils.sendJson(res, 200, { ok: true, button: button, result: result });
+        }).catch(function (err) {
+          httpUtils.sendJson(res, 500, { error: err.message || 'Không thể thực hiện hành động' });
+        });
+        return;
+      }
+
+      if (pathname === '/api/pages' && method === 'POST') {
         httpUtils.readJsonBody(req).then(function (body) {
-          var nextMode = String(body.mode || '').toUpperCase();
-          if (!VALID_MODES[nextMode]) {
-            httpUtils.sendJson(res, 400, { error: 'Invalid mode' });
+          var name = String((body && body.name) || '').trim().slice(0, 20);
+          if (!name) {
+            httpUtils.sendJson(res, 400, { error: 'Tên trang không được để trống' });
             return;
           }
-          state.mode = nextMode;
-          if (nextMode === 'LOCKED') {
-            resolveAllPending('deny', 'Blocked: Kill Switch activated from iPhone Deck.');
-          } else if (nextMode === 'AUTO') {
-            resolveAllPending('allow', 'Allowed: Switched to AUTO mode from iPhone Deck.');
+          var existingPage = body.id ? findPageById(String(body.id)) : null;
+          var page;
+          if (existingPage) {
+            existingPage.name = name;
+            page = existingPage;
+          } else {
+            page = {
+              id: httpUtils.createId('page'),
+              name: name,
+              buttons: []
+            };
+            config.pages.push(page);
           }
-          pushActivity({
-            kind: 'mode',
-            title: 'Mode -> ' + nextMode,
-            detail: nextMode === 'LOCKED' ? 'Kill Switch Active' : 'Policy updated',
-            risk: nextMode === 'LOCKED' ? 'HIGH' : 'LOW'
+          saveConfig();
+          broadcast('pages_updated', { pages: config.pages });
+          httpUtils.sendJson(res, 200, { ok: true, page: page, pages: config.pages });
+        }).catch(function (err) {
+          httpUtils.sendJson(res, 400, { error: err.message });
+        });
+        return;
+      }
+
+      var delPageMatch = pathname.match(/^\/api\/pages\/([^/]+)$/);
+      if (delPageMatch && method === 'DELETE') {
+        var delPageId = decodeURIComponent(delPageMatch[1]);
+        if (config.pages.length <= 1) {
+          httpUtils.sendJson(res, 400, { error: 'Phải giữ lại ít nhất 1 trang' });
+          return;
+        }
+        var nextPages = [];
+        var pageRemoved = false;
+        for (var p = 0; p < config.pages.length; p++) {
+          if (config.pages[p].id === delPageId) {
+            pageRemoved = true;
+          } else {
+            nextPages.push(config.pages[p]);
+          }
+        }
+        if (!pageRemoved) {
+          httpUtils.sendJson(res, 404, { error: 'Không tìm thấy trang để xóa' });
+          return;
+        }
+        config.pages = nextPages;
+        saveConfig();
+        broadcast('pages_updated', { pages: config.pages });
+        httpUtils.sendJson(res, 200, { ok: true, pages: config.pages });
+        return;
+      }
+
+      if (pathname === '/api/buttons' && method === 'POST') {
+        httpUtils.readJsonBody(req).then(function (body) {
+          var validated = sanitizeButtonInput(body);
+          if (validated.error) {
+            httpUtils.sendJson(res, 400, { error: validated.error });
+            return;
+          }
+          var targetPage = (body.pageId && findPageById(String(body.pageId))) || config.pages[0];
+          var existingIdx = -1;
+          for (var i = 0; i < targetPage.buttons.length; i++) {
+            if (targetPage.buttons[i].id === validated.button.id) {
+              existingIdx = i;
+              break;
+            }
+          }
+          if (existingIdx >= 0) {
+            targetPage.buttons[existingIdx] = validated.button;
+          } else {
+            targetPage.buttons.push(validated.button);
+          }
+          saveConfig();
+          broadcast('pages_updated', { pages: config.pages });
+          httpUtils.sendJson(res, 200, {
+            ok: true,
+            pageId: targetPage.id,
+            button: validated.button,
+            buttons: targetPage.buttons,
+            pages: config.pages
           });
-          broadcast('mode_changed', { mode: state.mode });
-          httpUtils.sendJson(res, 200, { ok: true, mode: state.mode });
         }).catch(function (err) {
           httpUtils.sendJson(res, 400, { error: err.message });
         });
         return;
       }
 
-      var decideMatch = pathname.match(/^\/api\/approvals\/([^/]+)\/decide$/);
-      if (decideMatch && method === 'POST') {
-        var approvalId = decideMatch[1];
-        httpUtils.readJsonBody(req).then(function (body) {
-          var decision = String(body.decision || '').toLowerCase();
-          if (decision !== 'allow' && decision !== 'deny') {
-            httpUtils.sendJson(res, 400, { error: 'decision must be allow or deny' });
-            return;
-          }
-          var ok = resolveApproval(approvalId, {
-            decision: decision,
-            allowSession: Boolean(body.allowSession),
-            reason: body.reason ? String(body.reason) : (decision === 'deny' ? 'Denied from iPhone Deck' : '')
-          });
-          if (!ok) {
-            httpUtils.sendJson(res, 404, { error: 'Approval request not found or already resolved' });
-            return;
-          }
-          httpUtils.sendJson(res, 200, { ok: true });
-        }).catch(function (err) {
-          httpUtils.sendJson(res, 400, { error: err.message });
-        });
-        return;
-      }
-
-      if (pathname === '/api/rules/clear' && method === 'POST') {
-        state.sessionAllowRules = Object.create(null);
-        broadcast('rules_cleared', { sessionAllowRules: [] });
-        pushActivity({
-          kind: 'rules',
-          title: 'Cleared Session Rules',
-          detail: 'All temporary allow rules reset',
-          risk: 'LOW'
-        });
-        httpUtils.sendJson(res, 200, { ok: true, sessionAllowRules: [] });
-        return;
-      }
-
-      if (pathname === '/api/run' && method === 'POST') {
-        httpUtils.readJsonBody(req).then(function (body) {
-          var result = startAgyRun(body);
-          if (result.error) {
-            httpUtils.sendJson(res, result.status || 400, { error: result.error });
-            return;
-          }
-          httpUtils.sendJson(res, 200, { ok: true, run: result.run });
-        }).catch(function (err) {
-          httpUtils.sendJson(res, 400, { error: err.message });
-        });
-        return;
-      }
-
-      var cancelMatch = pathname.match(/^\/api\/runs\/([^/]+)\/cancel$/);
-      if (cancelMatch && method === 'POST') {
-        var ok = cancelRun(cancelMatch[1]);
-        httpUtils.sendJson(res, ok ? 200 : 404, { ok: ok });
-        return;
-      }
-
-      if (pathname === '/api/pc/action' && method === 'POST') {
-        httpUtils.readJsonBody(req).then(function (body) {
-          return handlePcAction(body.action, body.params).then(function (data) {
-            httpUtils.sendJson(res, 200, { ok: true, data: data });
-          });
-        }).catch(function (err) {
-          httpUtils.sendJson(res, 400, { error: err.message });
+      var delMatch = pathname.match(/^\/api\/buttons\/([^/]+)$/);
+      if (delMatch && method === 'DELETE') {
+        var targetId = decodeURIComponent(delMatch[1]);
+        var located = findButtonById(targetId);
+        if (!located) {
+          httpUtils.sendJson(res, 404, { error: 'Không tìm thấy nút để xóa' });
+          return;
+        }
+        located.page.buttons.splice(located.index, 1);
+        saveConfig();
+        broadcast('pages_updated', { pages: config.pages });
+        httpUtils.sendJson(res, 200, {
+          ok: true,
+          pageId: located.page.id,
+          buttons: located.page.buttons,
+          pages: config.pages
         });
         return;
       }
@@ -542,10 +419,6 @@ function createDeckServer(options) {
   function close() {
     clearInterval(statsTimer);
     clearInterval(heartbeatTimer);
-    resolveAllPending(config.timeoutFallbackDecision || 'ask', 'Deck server shutting down');
-    state.activeProcs.forEach(function (proc, runId) {
-      cancelRun(runId);
-    });
     state.sseClients.forEach(function (clientRes) {
       try { clientRes.end(); } catch (e) {}
     });
@@ -573,17 +446,16 @@ if (require.main === module) {
   deck.server.listen(port, host, function () {
     var ips = sysinfo.getLocalIPv4List();
     console.log('====================================================');
-    console.log(' Antigravity Command & Approval Deck Server READY');
+    console.log(' Stream Deck Server READY (Pages & Desk Clock)');
     console.log('====================================================');
-    console.log(' Local hook endpoint : http://127.0.0.1:' + port + '/api/hook');
-    console.log(' Deck PIN            : ' + (deck.config.pin || '(disabled)'));
-    console.log(' Default Mode        : ' + deck.state.mode);
+    console.log(' Pages loaded   : ' + deck.config.pages.length);
+    console.log(' Deck PIN       : ' + (deck.config.pin || '(off - 1 tap open)'));
     console.log('');
-    console.log(' Open on iPhone 6 Safari:');
+    console.log(' Open on iPhone 6 Safari (same Wi-Fi):');
     for (var i = 0; i < ips.length; i++) {
       console.log('   -> http://' + ips[i].address + ':' + port + '  (' + ips[i].iface + ')');
     }
-    console.log('   -> USB (iproxy): http://127.0.0.1:' + port);
+    console.log('   -> Local PC   : http://127.0.0.1:' + port);
     console.log('====================================================');
   });
 
@@ -594,5 +466,6 @@ if (require.main === module) {
 
 module.exports = {
   createDeckServer: createDeckServer,
-  formatAgyStreamLine: runner.formatAgyStreamLine
+  sanitizeButtonInput: sanitizeButtonInput,
+  normalizePages: normalizePages
 };

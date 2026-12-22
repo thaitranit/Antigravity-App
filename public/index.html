@@ -5,21 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="AGY Deck">
-  <meta name="theme-color" content="#0b0f17">
-  <title>Antigravity Deck</title>
+  <meta name="apple-mobile-web-app-title" content="Stream Deck">
+  <meta name="theme-color" content="#090c12">
+  <title>Stream Deck</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/svg+xml" href="/icon.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <!-- PIN Lock Overlay -->
+  <!-- Optional PIN Lock Overlay -->
   <div id="pin-screen" class="overlay-screen hidden">
     <div class="pin-card">
-      <div class="pin-logo">AGY DECK</div>
-      <div class="pin-sub">Nhập mã PIN hiển thị trên máy chủ</div>
-      <div id="pin-dots" class="pin-dots"></div>
+      <div class="pin-logo">STREAM DECK</div>
+      <div class="pin-sub">Nhập mã PIN để mở khóa</div>
+      <div id="pin-dots" class="pin-dots">----</div>
       <div id="pin-error" class="pin-error"></div>
       <div id="pin-pad" class="pin-pad">
         <button type="button" class="pin-key" data-key="1">1</button>
@@ -38,235 +38,210 @@
     </div>
   </div>
 
-  <!-- Priority Approval Modal Overlay -->
-  <div id="approval-modal" class="approval-modal hidden">
-    <div class="approval-card">
-      <div class="approval-header">
-        <span id="apr-risk" class="badge badge-medium">MEDIUM</span>
-        <span id="apr-machine" class="apr-machine hidden"></span>
-        <span id="apr-tool" class="apr-tool">run_command</span>
-        <span id="apr-queue" class="apr-queue"></span>
+  <!-- Full-Screen Desk Clock & Pomodoro Overlay -->
+  <div id="desk-clock-view" class="desk-clock-view hidden">
+    <div class="clock-top-bar">
+      <button type="button" id="btn-exit-clock" class="clock-back-btn">&larr; Stream Deck</button>
+      <div class="clock-top-right">
+        <span class="idle-label">Tự bật:</span>
+        <select id="idle-clock-select" class="idle-select">
+          <option value="0">Tắt</option>
+          <option value="60">1 phút</option>
+          <option value="300">5 phút</option>
+        </select>
       </div>
-      <div id="apr-title" class="apr-title">Run Shell Command</div>
-      <div class="apr-meta" id="apr-meta"></div>
-      <pre id="apr-detail" class="apr-detail"></pre>
-      <div class="apr-timer-wrap">
-        <div id="apr-timer-bar" class="apr-timer-bar"></div>
-      </div>
-      <div class="apr-timer-text" id="apr-timer-text">Chờ phê duyệt...</div>
+    </div>
 
-      <input type="text" id="apr-reason-input" class="apr-reason-input" placeholder="Lý do nếu từ chối / dặn dò AI (tùy chọn)...">
+    <div class="clock-body">
+      <div class="clock-col clock-time-panel">
+        <div class="clock-digits-row">
+          <span id="clock-hm" class="clock-hm">00:00</span>
+          <span id="clock-sec" class="clock-sec">00</span>
+        </div>
+        <div id="clock-date" class="clock-date">Đang tải ngày...</div>
 
-      <div class="apr-actions">
-        <button type="button" id="btn-allow" class="btn-decision btn-allow">ALLOW</button>
-        <button type="button" id="btn-deny" class="btn-decision btn-deny">DENY</button>
+        <div class="pc-meters">
+          <div class="meter-row">
+            <div class="meter-head">
+              <span class="meter-name">CPU PC</span>
+              <span id="clock-cpu-val" class="meter-val">--%</span>
+            </div>
+            <div class="meter-track"><div id="clock-cpu-bar" class="meter-fill meter-cpu"></div></div>
+          </div>
+          <div class="meter-row">
+            <div class="meter-head">
+              <span class="meter-name">RAM PC</span>
+              <span id="clock-ram-val" class="meter-val">--%</span>
+            </div>
+            <div class="meter-track"><div id="clock-ram-bar" class="meter-fill meter-ram"></div></div>
+          </div>
+        </div>
       </div>
-      <div class="apr-sub-actions">
-        <button type="button" id="btn-allow-session" class="btn-sub">Allow Similar (Session)</button>
-        <button type="button" id="btn-deny-safe" class="btn-sub btn-sub-warn">Deny: Đổi cách an toàn</button>
+
+      <div class="clock-col clock-pomo-panel">
+        <div class="pomo-card">
+          <div class="pomo-card-head">
+            <span class="pomo-heading">POMODORO FOCUS</span>
+            <span id="pomo-status-pill" class="pomo-badge">Sẵn sàng</span>
+          </div>
+          <div id="pomo-big-time" class="pomo-big-time">25:00</div>
+          <div class="meter-track pomo-track">
+            <div id="pomo-progress-bar" class="meter-fill meter-pomo"></div>
+          </div>
+          <div id="pomo-presets" class="pomo-presets">
+            <button type="button" class="preset-btn active" data-mins="25">25m Tập trung</button>
+            <button type="button" class="preset-btn" data-mins="5">5m Nghỉ</button>
+            <button type="button" class="preset-btn" data-mins="15">15m Nghỉ dài</button>
+          </div>
+          <div class="pomo-actions">
+            <button type="button" id="btn-pomo-start" class="pomo-btn pomo-btn-primary">Bắt đầu</button>
+            <button type="button" id="btn-pomo-reset" class="pomo-btn">Đặt lại</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Main App Shell -->
-  <div id="app-shell" class="app-shell">
-    <!-- Top Status & Mode Bar -->
-    <header class="top-bar">
-      <div class="top-row-1">
-        <div class="brand-group">
-          <span id="conn-dot" class="conn-dot conn-off"></span>
-          <span class="brand-title">AGY DECK</span>
-          <span id="pc-host" class="pc-host">Windows</span>
+  <!-- Add Button Modal -->
+  <div id="add-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span class="modal-title">Thêm nút vào trang <span id="modal-page-name"></span></span>
+        <button type="button" id="btn-close-modal" class="btn-close-x">&times;</button>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="inp-label">Tên nút</label>
+        <input type="text" id="inp-label" class="form-input" placeholder="Ví dụ: Spotify, Zalo, Thư mục Game...">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="inp-type">Loại hành động</label>
+        <select id="inp-type" class="form-select">
+          <option value="url">Mở trang web (URL)</option>
+          <option value="app">Mở ứng dụng trên PC (.exe)</option>
+          <option value="folder">Thư mục (Mở trang khác)</option>
+          <option value="system">Lệnh hệ thống (Khóa / Hẹn giờ tắt)</option>
+          <option value="cmd">Chạy lệnh Windows / Shell</option>
+        </select>
+      </div>
+      <div id="grp-target-browser" class="form-group">
+        <label class="form-label" for="inp-browser">Mở bằng trình duyệt</label>
+        <select id="inp-browser" class="form-select">
+          <option value="coccoc">Cốc Cốc</option>
+          <option value="chrome">Google Chrome</option>
+          <option value="">Trình duyệt mặc định</option>
+        </select>
+      </div>
+      <div id="grp-target-text" class="form-group">
+        <label class="form-label" id="lbl-target" for="inp-target">Địa chỉ trang web (URL)</label>
+        <input type="text" id="inp-target" class="form-input" placeholder="https://www.facebook.com">
+      </div>
+      <div id="grp-target-folder" class="form-group hidden">
+        <label class="form-label" for="inp-folder-page">Chọn trang muốn mở</label>
+        <select id="inp-folder-page" class="form-select"></select>
+      </div>
+      <div id="grp-target-system" class="form-group hidden">
+        <label class="form-label" for="inp-system-action">Chọn hành động hệ thống</label>
+        <select id="inp-system-action" class="form-select">
+          <option value="lock">Khóa màn hình (Lock PC)</option>
+          <option value="shutdown_30">Hẹn giờ tắt máy sau 30 phút</option>
+          <option value="shutdown_60">Hẹn giờ tắt máy sau 60 phút</option>
+          <option value="shutdown_cancel">Hủy hẹn giờ tắt máy</option>
+        </select>
+      </div>
+      <div class="form-row-2">
+        <div class="form-col">
+          <label class="form-label" for="inp-icon">Biểu tượng</label>
+          <select id="inp-icon" class="form-select">
+            <option value="globe">Web</option>
+            <option value="coccoc">Cốc Cốc</option>
+            <option value="chrome">Chrome</option>
+            <option value="youtube">YouTube</option>
+            <option value="discord">Discord</option>
+            <option value="folder">Thư mục</option>
+            <option value="app">Ứng dụng</option>
+            <option value="music">Nhạc</option>
+            <option value="chat">Chat</option>
+            <option value="play">Video / Play</option>
+            <option value="code">Code</option>
+            <option value="terminal">Terminal</option>
+            <option value="lock">Khóa</option>
+            <option value="clock">Đồng hồ</option>
+            <option value="power">Nguồn</option>
+          </select>
         </div>
-        <div class="stats-group">
-          <span id="stat-cpu" class="stat-pill">CPU --%</span>
-          <span id="stat-ram" class="stat-pill">RAM --%</span>
-          <button type="button" id="btn-sound" class="sound-pill">Mute</button>
+        <div class="form-col">
+          <label class="form-label" for="inp-color">Màu viền</label>
+          <select id="inp-color" class="form-select">
+            <option value="blue">Xanh dương</option>
+            <option value="red">Đỏ</option>
+            <option value="indigo">Tím Discord</option>
+            <option value="green">Xanh lá</option>
+            <option value="amber">Vàng cam</option>
+            <option value="purple">Tím</option>
+            <option value="cyan">Xanh ngọc</option>
+            <option value="rose">Hồng</option>
+          </select>
         </div>
       </div>
-      <div class="mode-strip" id="mode-strip">
-        <button type="button" class="mode-btn" data-mode="GUARD">GUARD</button>
-        <button type="button" class="mode-btn" data-mode="STRICT">STRICT</button>
-        <button type="button" class="mode-btn" data-mode="AUTO">AUTO</button>
-        <button type="button" class="mode-btn mode-kill" data-mode="LOCKED">KILL</button>
+      <div id="modal-error" class="modal-error hidden"></div>
+      <div class="modal-actions">
+        <button type="button" id="btn-cancel-add" class="btn-secondary">Hủy</button>
+        <button type="button" id="btn-save-add" class="btn-primary">Lưu nút</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add Page Modal -->
+  <div id="page-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span class="modal-title">Tạo trang / thư mục mới</span>
+        <button type="button" id="btn-close-page-modal" class="btn-close-x">&times;</button>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="inp-page-name">Tên trang</label>
+        <input type="text" id="inp-page-name" class="form-input" placeholder="Ví dụ: Game, Media, Học tập...">
+      </div>
+      <div id="page-modal-error" class="modal-error hidden"></div>
+      <div class="modal-actions">
+        <button type="button" id="btn-cancel-page" class="btn-secondary">Hủy</button>
+        <button type="button" id="btn-save-page" class="btn-primary">Tạo trang</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Stream Deck Shell -->
+  <div class="deck-shell">
+    <header class="deck-header">
+      <div class="header-left">
+        <span id="conn-dot" class="conn-dot conn-off"></span>
+        <span id="deck-title" class="deck-title">STREAM DECK</span>
+        <button type="button" id="btn-mini-clock" class="mini-clock-pill">00:00</button>
+        <button type="button" id="btn-mini-pomo" class="mini-pomo-pill hidden">25:00</button>
+      </div>
+      <div class="header-right">
+        <span id="stat-cpu" class="stat-pill">CPU --%</span>
+        <span id="stat-ram" class="stat-pill">RAM --%</span>
+        <button type="button" id="btn-open-clock" class="hdr-btn hdr-btn-clock">Đồng hồ</button>
+        <button type="button" id="btn-edit-mode" class="hdr-btn">Sửa</button>
+        <button type="button" id="btn-open-add" class="hdr-btn hdr-btn-add">+ Nút</button>
       </div>
     </header>
 
-    <!-- Pending Alert Banner -->
-    <div id="pending-banner" class="pending-banner hidden">
-      <span id="pending-banner-text">Có lệnh đang chờ phê duyệt!</span>
-      <button type="button" id="btn-open-approval" class="btn-banner">Mở ngay</button>
-    </div>
-
-    <!-- Main Scrollable Viewport -->
-    <main class="main-area">
-      <!-- TAB 1: COMMAND DECK -->
-      <section id="tab-deck" class="tab-panel active">
-        <div class="prompt-box">
-          <div id="machine-row" class="machine-row hidden">
-            <select id="machine-select" class="machine-select"></select>
-            <span id="machine-status-pill" class="machine-pill offline">OFFLINE</span>
-          </div>
-          <div class="prompt-top">
-            <select id="ws-select" class="ws-select"></select>
-            <select id="agy-mode-select" class="agy-mode-select">
-              <option value="auto">auto (chạy tool)</option>
-              <option value="plan">plan (chỉ hỏi)</option>
-              <option value="accept-edits">accept-edits</option>
-            </select>
-          </div>
-          <div class="prompt-sub-row">
-            <select id="conv-select" class="conv-select">
-              <option value="">+ Phiên chat mới</option>
-            </select>
-            <select id="model-select" class="model-select">
-              <option value="">Model: Mặc định</option>
-            </select>
-            <button type="button" id="btn-refresh-meta" class="btn-meta-refresh" title="Tải hội thoại & model">&#8635;</button>
-          </div>
-          <div class="prompt-input-row">
-            <input type="text" id="prompt-input" class="prompt-input" placeholder="Nhập hoặc đọc giọng nói lệnh cho Antigravity...">
-            <button type="button" id="btn-run-prompt" class="btn-send">RUN</button>
-          </div>
-          <div id="deck-error" class="deck-error hidden"></div>
-        </div>
-
-        <div class="section-label">1-TAP COMMANDS</div>
-        <div id="macro-grid" class="macro-grid"></div>
-      </section>
-
-      <!-- TAB 2: LIVE STREAM & RUNS -->
-      <section id="tab-live" class="tab-panel">
-        <div class="section-header-row">
-          <span class="section-label">ACTIVE &amp; RECENT RUNS</span>
-          <button type="button" id="btn-refresh" class="btn-mini">Refresh</button>
-        </div>
-        <div id="runs-list" class="runs-list"></div>
-
-        <div class="section-label">LIFECYCLE EVENTS</div>
-        <div id="activity-list" class="activity-list"></div>
-      </section>
-
-      <!-- TAB 3: CODE DIFF & ACCEPT -->
-      <section id="tab-code" class="tab-panel">
-        <div class="section-header-row">
-          <span class="section-label">GIT CHANGES <span id="code-branch" class="code-branch"></span></span>
-          <button type="button" id="btn-code-refresh" class="btn-mini">Refresh</button>
-        </div>
-        <div id="code-status-msg" class="inline-msg hidden"></div>
-
-        <div id="code-files-list" class="code-files-list"></div>
-
-        <div id="code-diff-card" class="card-block hidden">
-          <div class="card-title-row">
-            <span id="code-diff-title" class="section-label">DIFF</span>
-          </div>
-          <div id="code-diff-view" class="diff-view"></div>
-          <div class="diff-file-actions">
-            <button type="button" id="btn-file-accept" class="btn-sub btn-accept">Accept (Stage)</button>
-            <button type="button" id="btn-file-reject" class="btn-sub btn-sub-warn">Revert File</button>
-          </div>
-        </div>
-
-        <div id="code-commit-box" class="card-block">
-          <div class="section-label">ACCEPT ALL &amp; COMMIT</div>
-          <div class="commit-row">
-            <input type="text" id="commit-msg-input" class="prompt-input commit-input" placeholder="Nội dung commit (ví dụ: feat: update code)...">
-            <button type="button" id="btn-accept-all" class="btn-send btn-commit">COMMIT</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- TAB 4: REMOTE SCREEN & INPUT -->
-      <section id="tab-screen" class="tab-panel">
-        <div class="section-header-row">
-          <span class="section-label">PC SCREEN CONTROL</span>
-          <div class="screen-top-btns">
-            <button type="button" id="btn-screen-auto" class="btn-mini">Auto 3s: OFF</button>
-            <button type="button" id="btn-screen-capture" class="btn-mini btn-mini-blue">Capture</button>
-          </div>
-        </div>
-        <div id="screen-status-msg" class="inline-msg hidden"></div>
-
-        <div id="screen-frame" class="screen-frame">
-          <img id="screen-img" class="screen-img hidden" alt="PC Screen">
-          <div id="screen-empty" class="empty-msg">Bấm Capture để xem màn hình PC và chạm để click chuột từ xa.</div>
-          <div id="screen-tap-dot" class="screen-tap-dot hidden"></div>
-        </div>
-
-        <div class="section-label">PHÍM TẮT NHANH (GỬI TỚI CỬA SỔ PC)</div>
-        <div id="screen-keys" class="key-grid">
-          <button type="button" class="key-btn" data-key="ENTER">Enter</button>
-          <button type="button" class="key-btn key-btn-primary" data-key="CTRL_ENTER">Ctrl+Enter</button>
-          <button type="button" class="key-btn" data-key="ESC">Esc</button>
-          <button type="button" class="key-btn" data-key="ALT_ENTER">Alt+Enter</button>
-          <button type="button" class="key-btn" data-key="CTRL_S">Ctrl+S</button>
-          <button type="button" class="key-btn" data-key="CTRL_C">Ctrl+C</button>
-          <button type="button" class="key-btn" data-key="UP">&#8593; Up</button>
-          <button type="button" class="key-btn" data-key="DOWN">&#8595; Down</button>
-        </div>
-
-        <div class="card-block">
-          <div class="section-label">GÕ CHỮ VÀO CỬA SỔ PC ĐANG MỞ</div>
-          <input type="text" id="screen-text-input" class="apr-reason-input" placeholder="Nhập hoặc đọc văn bản cần dán vào PC...">
-          <div class="pomo-controls">
-            <button type="button" id="btn-screen-type" class="btn-sub">Dán chữ</button>
-            <button type="button" id="btn-screen-type-enter" class="btn-sub btn-accept">Dán + Enter</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- TAB 5: RULES & FOCUS -->
-      <section id="tab-rules" class="tab-panel">
-        <div class="card-block">
-          <div class="card-title-row">
-            <span class="section-label">FOCUS TIMER (POMODORO)</span>
-            <span id="pomo-display" class="pomo-time">25:00</span>
-          </div>
-          <div class="pomo-controls">
-            <button type="button" id="btn-pomo-toggle" class="btn-sub">Start 25m</button>
-            <button type="button" id="btn-pomo-reset" class="btn-sub">Reset</button>
-          </div>
-        </div>
-
-        <div class="card-block">
-          <div class="card-title-row">
-            <span class="section-label">SESSION ALLOW RULES</span>
-            <button type="button" id="btn-clear-rules" class="btn-mini">Clear All</button>
-          </div>
-          <div id="rules-list" class="rules-list"></div>
-        </div>
-
-        <div class="card-block">
-          <div class="section-label">SYSTEM &amp; AUDIO</div>
-          <div class="pomo-controls">
-            <button type="button" id="btn-test-beep" class="btn-sub">Test Alert Sound</button>
-            <button type="button" id="btn-logout-pin" class="btn-sub">Lock PIN</button>
-          </div>
-          <p class="hint-text">Mẹo iPhone 6: Vào Safari -&gt; Share -&gt; Add to Home Screen để chạy toàn màn hình không thanh địa chỉ như Stream Deck thật.</p>
-        </div>
-      </section>
+    <main id="deck-stage" class="deck-stage">
+      <div id="folder-back-row" class="folder-back-row hidden">
+        <button type="button" id="btn-folder-back" class="folder-back-btn">&larr; Quay lại trang trước</button>
+      </div>
+      <div id="deck-grid" class="deck-grid"></div>
     </main>
 
-    <!-- Bottom Tab Navigation (5 tabs) -->
-    <nav class="bottom-nav">
-      <button type="button" class="nav-btn active" data-tab="deck">
-        <span class="nav-title">DECK</span>
-      </button>
-      <button type="button" class="nav-btn" data-tab="live">
-        <span class="nav-title">LIVE</span>
-        <span id="live-badge" class="nav-badge hidden">0</span>
-      </button>
-      <button type="button" class="nav-btn" data-tab="code">
-        <span class="nav-title">CODE</span>
-      </button>
-      <button type="button" class="nav-btn" data-tab="screen">
-        <span class="nav-title">SCREEN</span>
-      </button>
-      <button type="button" class="nav-btn" data-tab="rules">
-        <span class="nav-title">RULES</span>
-      </button>
+    <!-- Bottom Pages Dock -->
+    <nav class="pages-dock">
+      <div id="pages-strip" class="pages-strip"></div>
+      <button type="button" id="btn-add-page" class="page-add-btn" title="Thêm trang mới">+ Trang</button>
     </nav>
+
+    <div id="toast" class="toast hidden"></div>
   </div>
 
   <script src="/app.js"></script>
